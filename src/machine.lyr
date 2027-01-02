@@ -877,11 +877,24 @@ let cow_put_inline : mut ram -> u32 -> u32 -> bool / state :=
       | _ -> false
 
 // Copy 8192 words of virtual page vp from immutable ro_store into dst[page..page+8192].
-let cow_copy_words : ref (vec u64) -> u32 -> mut (vec u64) -> u32 -> u32 -> () / state, diverge :=
+let cow_copy_from_ro_w : slice u64 -> u32 -> slice u32 -> mut (vec u64) -> u32 -> u32 -> () / state, diverge :=
+  | rw rnear rpt dst vp page -> (
+    let near_start := (vp + 1) << 13;
+    match (vp < 65536) ∧ (near_start < rnear) with
+      | true -> cow_copy_slice rw near_start dst page 8192
+      | false -> match vp < slice.len rpt with
+        | true -> match rpt[vp] with
+          | 0 -> ()
+          | 0xffff0000 -> ()
+          | sp -> cow_copy_slice rw sp dst page 8192
+        | false -> ()
+  )
+
+let cow_copy_slice : slice u64 -> u32 -> mut (vec u64) -> u32 -> u32 -> () / state, diverge :=
   | src si dst di left -> match left with
     | 0 -> ()
     | _ -> (
-      let sn := vec.len src;
+      let sn := slice.len src;
       let dn := vec.len dst;
       match (8 ≤ left) ∧ (8 ≤ sn) ∧ (8 ≤ dn) ∧ (si ≤ sn - 8) ∧ (di ≤ dn - 8) with
         | true -> (
@@ -893,28 +906,15 @@ let cow_copy_words : ref (vec u64) -> u32 -> mut (vec u64) -> u32 -> u32 -> () /
           dst[di + 5] := src[si + 5];
           dst[di + 6] := src[si + 6];
           dst[di + 7] := src[si + 7];
-          cow_copy_words src (si + 8) dst (di + 8) (left - 8)
+          cow_copy_slice src (si + 8) dst (di + 8) (left - 8)
         )
         | false -> (
           (match (si < sn) ∧ (di < dn) with
             | true -> (dst[di] := src[si];)
             | false -> ());
-          cow_copy_words src (si + 1) dst (di + 1) (left - 1)
+          cow_copy_slice src (si + 1) dst (di + 1) (left - 1)
         )
     )
-
-let cow_copy_from_ro : ref ro_store -> mut (vec u64) -> u32 -> u32 -> () / state, diverge :=
-  | ro dst vp page -> (
-    let near_start := (vp + 1) << 13;
-    match (vp < 65536) ∧ (near_start < ro.near_len) with
-      | true -> cow_copy_words (ref ro.w) near_start dst page 8192
-      | false -> match vp < vec.len (ref ro.pt) with
-        | true -> match ro.pt[vp] with
-          | 0 -> ()
-          | 0xffff0000 -> ()
-          | sp -> cow_copy_words (ref ro.w) sp dst page 8192
-        | false -> ()
-  )
 
 let {pub} cow_page : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m vp -> (
@@ -933,7 +933,7 @@ let {pub} cow_page : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape 
             m.brk := end_;
             p
           );
-        cow_copy_from_ro (arc.view (ref m.ro)) m.w vp page;
+        cow_copy_from_ro_w (vec.view (ref (arc.view (ref m.ro)).w)) (arc.view (ref m.ro)).near_len (vec.view (ref (arc.view (ref m.ro)).pt)) m.w vp page;
         let saved := match vp < 65536 with
           | true -> cow_put_inline m vp page
           | false -> false;
@@ -950,22 +950,35 @@ let {pub} cow_page : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape 
       | p -> p
   )
 
-let ld64_ro_near : ref ro_store -> u64 -> u64 -> u64 / fail escape :=
-  | ro a off -> (
-    let near := (off >> 3) + 8192;
-    match (near < u64 ro.near_len) ∧ (near < u64 (vec.len (ref ro.w))) with
-      | true -> ro.w[u32 near]
+let ld64_shared_far : mut ram -> u64 -> u64 / fail escape :=
+  | m a -> (
+    let off := a - 64;
+    match off < 0x1fffffff00 with
       | false -> fail (fail_load a)
-  )
-
-let ld64_ro_far : ref ro_store -> u64 -> u32 -> u32 -> u64 / fail escape :=
-  | ro a vp pt_len -> (
-    let i := far_word (ref ro.pt) a;
-    match i < vec.len (ref ro.w) with
-      | true -> ro.w[i]
-      | false -> match (far_page ≤ vp) ∧ (vp < pt_len) with
-        | true -> 0
-        | false -> fail (fail_load a)
+      | true -> (
+        let vp := u32 ((off >> 16) & 0xffffffff);
+        let wi := u32 ((off >> 3) & 8191);
+        let page := match vp < vec.len m.pt with
+          | true -> m.pt[vp]
+          | false -> 0;
+        match decide_bool (page = 0) ∨ decide_bool (page = 0xffff0000) with
+          | true -> (
+            let rpt := vec.view (ref (arc.view (ref m.ro)).pt);
+            let rw := vec.view (ref (arc.view (ref m.ro)).w);
+            let i := match vp < slice.len rpt with | true -> rpt[vp] + wi | false -> 0xffffffff;
+            match i < slice.len rw with
+              | true -> rw[i]
+              | false -> match (far_page ≤ vp) ∧ (vp < vec.len m.pt) with
+                | true -> 0
+                | false -> fail (fail_load a)
+          )
+          | false -> (
+            let i := page + wi;
+            match i < vec.len m.w with
+              | true -> m.w[i]
+              | false -> fail (fail_load a)
+          )
+      )
   )
 
 let ld64_shared : mut ram -> u64 -> u64 / fail escape :=
@@ -982,7 +995,13 @@ let ld64_shared : mut ram -> u64 -> u64 / fail escape :=
             | true -> (match m.pt[vp] with | 0xffff0000 -> 0 | p -> p)
             | false -> 0;
     match page with
-      | 0 -> ld64_ro_near (arc.view (ref m.ro)) a off
+      | 0 -> (
+        let near := (off >> 3) + 8192;
+        let rw := vec.view (ref (arc.view (ref m.ro)).w);
+        match (near < u64 (arc.view (ref m.ro)).near_len) ∧ (near < u64 (slice.len rw)) with
+          | true -> rw[u32 near]
+          | false -> fail (fail_load a)
+      )
       | _ -> (
         let i := page + u32 ((off >> 3) & 8191);
         match i < vec.len m.w with
@@ -990,26 +1009,7 @@ let ld64_shared : mut ram -> u64 -> u64 / fail escape :=
           | false -> fail (fail_load a)
       )
   )
-  | m a -> (
-    let off := a - 64;
-    match off < 0x1fffffff00 with
-      | false -> fail (fail_load a)
-      | true -> (
-        let vp := u32 ((off >> 16) & 0xffffffff);
-        let wi := u32 ((off >> 3) & 8191);
-        let page := match vp < vec.len m.pt with
-          | true -> m.pt[vp]
-          | false -> 0;
-        match decide_bool (page = 0) ∨ decide_bool (page = 0xffff0000) with
-          | true -> ld64_ro_far (arc.view (ref m.ro)) a vp (vec.len m.pt)
-          | false -> (
-            let i := page + wi;
-            match i < vec.len m.w with
-              | true -> m.w[i]
-              | false -> fail (fail_load a)
-          )
-      )
-  )
+  | m a -> ld64_shared_far m a
 
 let st64_shared : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m a v when (64 ≤ a) ∧ (a < 0x100000040) -> (
