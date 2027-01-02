@@ -62,7 +62,7 @@ let env.package.reader_1.(
   chunk_ctor, copytable_open, finish_fast_one, listtable_close, listtable_open, name_ent_eq, stall, stall_chunk, worker_cap,
   worker_ctor, worker_d_ctor, worker_finish_lps, worker_keep_list, worker_keep_list_1, worker_keep_once,
   worker_keep_once_0, worker_keep_once_1, worker_keep_once_2, worker_keep_str_file, worker_put,
-  worker_put_const, worker_put_level, worker_put_name, worker_put_name_num_file, worker_put_nat_file,
+  worker_put_const, worker_put_level, worker_put_name, worker_put_name_h, worker_put_name_num_file, worker_put_nat_file,
   worker_put_ptr, worker_ref, worker_store_name_num_file, worker_store_name_str, worker_store_name_str_h, worker_store_name_str_t,
 )
 let env.package.reader_2.(
@@ -3711,7 +3711,7 @@ let fast_par_in_loop :
             )
             | _ -> (
               flush_batch_state m ck n01 n2c;
-              worker_put_name m self (u64 in_) pre ptr (u64 n);
+              worker_put_name_h m self (u64 in_) pre ptr n h;
               let (n01_, n2c_) := load_batch_state m self ck;
               fast_par_in_loop m self ck names room mask cap0 n01_ n2c_ (rem - 1)
             )

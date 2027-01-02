@@ -1,7 +1,7 @@
 // Parallel NDJSON pre-parser + local row finisher for pure expression rows (app, lam, forallE, bvar, const0, in_str).
 // Runs across 8 OS worker threads via `with scope 8` directly on zero-copy `bytes` (e.g. from `fs.map_read`).
 let env.package.base.(hash2_v, hash_bytes_t)
-let env.package.const_store_h.(f_lparam, f_ready, nk_str, sup_bits, t_app, t_bvar, t_const, t_lam, t_pi)
+let env.package.const_store_h.(f_ready, nk_str, sup_bits, t_app, t_bvar, t_const, t_lam, t_pi, t_proj)
 let env.package.globals.(gv_g_general_only, gv_no_levels)
 let env.package.machine.(ctz32, ctz64, escape, ldb, no_memory, ram, take_near)
 let env.core.arith.(div)
@@ -160,6 +160,51 @@ let b_is_forall_start : bytes -> u32 -> bool :=
   | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ slice.len t) -> (
     let w := simd.lanes u64 (simd.load t[q..q + 16]);
     match (simd.lane 0 w ^ 0x3a22456c6c61726f) | ((simd.lane 1 w & 0xff) ^ 0x7b) with
+      | 0 -> true
+      | _ -> false
+  )
+  | _ _ -> false
+
+let b_is_num_i : bytes -> u32 -> bool :=
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ slice.len t) -> (
+    let w := simd.lanes u64 (simd.load t[q..q + 16]);
+    match (simd.lane 0 w ^ 0x7b3a226d756e222c) | ((simd.lane 1 w & 0xffffffff) ^ 0x3a226922) with
+      | 0 -> true
+      | _ -> false
+  )
+  | _ _ -> false
+
+let b_is_comma_pre : bytes -> u32 -> bool :=
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ slice.len t) -> (
+    let lo := simd.lane 0 (simd.lanes u64 (simd.load t[q..q + 16]));
+    match (lo & 0xffffffffffffff) ^ 0x3a22657270222c with
+      | 0 -> true
+      | _ -> false
+  )
+  | _ _ -> false
+
+let b_is_proj_idx : bytes -> u32 -> bool :=
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ slice.len t) -> (
+    let w := simd.lanes u64 (simd.load t[q..q + 16]);
+    match (simd.lane 0 w ^ 0x3a226a6f7270222c) | ((simd.lane 1 w & 0xffffffffffffff) ^ 0x3a22786469227b) with
+      | 0 -> true
+      | _ -> false
+  )
+  | _ _ -> false
+
+let b_is_struct : bytes -> u32 -> bool :=
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ slice.len t) -> (
+    let w := simd.lanes u64 (simd.load t[q..q + 16]);
+    match (simd.lane 0 w ^ 0x746375727473222c) | ((simd.lane 1 w & 0xffff) ^ 0x3a22) with
+      | 0 -> true
+      | _ -> false
+  )
+  | _ _ -> false
+
+let b_is_typename : bytes -> u32 -> bool :=
+  | t q when (q < 0xfffffff0) ∧ (q + 16 ≤ slice.len t) -> (
+    let w := simd.lanes u64 (simd.load t[q..q + 16]);
+    match (simd.lane 0 w ^ 0x614e65707974222c) | ((simd.lane 1 w & 0xffffffff) ^ 0x3a22656d) with
       | 0 -> true
       | _ -> false
   )
@@ -335,6 +380,35 @@ let p_try_app : bytes -> u32 -> (u32, u32, u32, u32, u32, u32, u32) / diverge :=
           )
     )
 
+let p_try_proj : bytes -> u32 -> u32 -> (u32, u32, u32, u32, u32, u32, u32) / diverge :=
+  | t q2 ie -> match b_is_proj_idx t q2 with
+    | false -> miss7
+    | true -> (
+      let q3 := q2 + 15; let (q4, b) := b_num t q3;
+      match decide_bool (q4 = q3) with
+        | true -> miss7
+        | false -> match b_is_struct t q4 with
+          | false -> miss7
+          | true -> (
+            let q5 := q4 + 10; let (q6, c) := b_num t q5;
+            match decide_bool (q6 = q5) with
+              | true -> miss7
+              | false -> match b_is_typename t q6 with
+                | false -> miss7
+                | true -> (
+                  let q7 := q6 + 12; let (q8, a) := b_num t q7;
+                  match decide_bool (q8 = q7) with
+                    | true -> miss7
+                    | false -> (
+                      let q9 := p_end_row2 t q8;
+                      match (q9 < 0xffffffff) ∧ (c < ie) ∧ (a < 0x3fffffff) ∧ (ie < 0x2aaaaaaa) with
+                        | true -> (q9, ie, t_proj, a, b, c * 3, a)
+                        | false -> miss7
+                    )
+                )
+          )
+    )
+
 let p_try_lam : bytes -> u32 -> (u32, u32, u32, u32, u32, u32, u32) / diverge :=
   | t q when (q < 0xfffffffe) ∧ (q + 1 < slice.len t) -> (
     match (t[q] ^ 34) | (t[q + 1] ^ 58) with
@@ -343,7 +417,7 @@ let p_try_lam : bytes -> u32 -> (u32, u32, u32, u32, u32, u32, u32) / diverge :=
         match decide_bool (q2 = q1) with
           | true -> miss7
           | false -> match p_is_lam_after_ie t q2 with
-            | false -> miss7
+            | false -> p_try_proj t q2 ie
             | true -> (
               let (q3, a, b, c, bi) := b_binder_fields t (q2 + 8);
               match q3 with
@@ -529,44 +603,17 @@ let pad_zeros_u32 : mut (vec u32) -> u32 -> bool / alloc, state, diverge :=
       | ok _ -> pad_zeros_u32 xs want
       | err _ -> false
 
-let local_finish_word : ref (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 :=
-  | nodes base_ie _ kind a b -> match kind with
+let local_finish_word : u32 -> u32 -> u32 :=
+  | kind a -> match kind with
     | 0 when a < sup_bits -> ((u32 1 << ((9 + a) & 31)) | f_ready)
     | 2 -> (t_const | f_ready)
-    | _ when (kind - t_app) ≤ (t_pi - t_app) -> (
-      let base_row := base_ie * 3;
-      match (base_row ≤ a) ∧ (base_row ≤ b) with
-        | false -> kind
-        | true -> (
-          let ia := (a - base_row) << 1;
-          let ib := (b - base_row) << 1;
-          match true with
-            | _ when (ia < vec.len nodes) ∧ (ib < vec.len nodes) -> (
-              let v := nodes[ia];
-              let w := nodes[ib];
-              match (v & w & f_ready) with
-                | 0 -> kind
-                | _ -> match (v | w) < 0x80000000 with
-                  | false -> kind
-                  | true -> (
-                    let x := v >> 9;
-                    let y := w >> 9;
-                    let reads := match kind with | 3 -> (x | y) | _ -> (x | (y >> 1));
-                    match reads with
-                      | 0 -> (((v | w) & f_lparam) | kind | f_ready)
-                      | _ -> kind
-                  )
-            )
-            | _ -> kind
-        )
-    )
     | _ -> kind
 
 let push_row6 : mut (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge :=
   | nodes base_ie ie kind a b c -> match pad_zeros_u32 nodes ((ie - base_ie) * 6) with
     | false -> false
     | true -> (
-      let w := local_finish_word (ref nodes) base_ie ie kind a b;
+      let w := local_finish_word kind a;
       let row : array u32 6 := [w, a, b, c, 0, 0];
       match vec.append row[0..6] nodes with | ok _ -> true | err _ -> false
     )
@@ -590,7 +637,6 @@ let p_try_in_str : bytes -> u32 -> (u32, u32, u32, u32, u32) / diverge :=
         match decide_bool (q2 = q1) with
           | true -> (0xffffffff, 0, 0, 0, 0)
           | false -> match b_is_str_pre t q2 with
-            | false -> (0xffffffff, 0, 0, 0, 0)
             | true -> (
               let q3 := q2 + 14;
               let (q4, pre) := b_num t q3;
@@ -612,6 +658,28 @@ let p_try_in_str : bytes -> u32 -> (u32, u32, u32, u32, u32) / diverge :=
                       )
                   )
             )
+            | false -> match b_is_num_i t q2 with
+              | false -> (0xffffffff, 0, 0, 0, 0)
+              | true -> (
+                let q3 := q2 + 12;
+                let (q4, val) := b_num t q3;
+                match decide_bool (q4 = q3) with
+                  | true -> (0xffffffff, 0, 0, 0, 0)
+                  | false -> match b_is_comma_pre t q4 with
+                    | false -> (0xffffffff, 0, 0, 0, 0)
+                    | true -> (
+                      let q5 := q4 + 7;
+                      let (q6, pre) := b_num t q5;
+                      match decide_bool (q6 = q5) with
+                        | true -> (0xffffffff, 0, 0, 0, 0)
+                        | false -> (
+                          let q7 := p_end_row2 t q6;
+                          match (q7 < 0xffffffff) ∧ (in_ < 0x3fffffff) ∧ (pre < in_) with
+                            | true -> (q7, in_, pre, val, 0xffffffff)
+                            | false -> (0xffffffff, 0, 0, 0, 0)
+                        )
+                    )
+              )
       )
       | _ -> (0xffffffff, 0, 0, 0, 0)
   )
@@ -664,6 +732,11 @@ let p_pack_words : bytes -> mut (vec u64) -> u32 -> u32 -> bool / alloc, state, 
 
 let push_in_entry :
   bytes -> mut (vec u64) -> mut (vec u64) -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge :=
+  | _ in_meta _ in_ pre val 0xffffffff -> (
+    let h := hash2_v (hash2_v (u64 pre) 0x6e756d) (u64 val);
+    let rec : array u64 3 := [u64 in_ | (u64 pre << 32), u64 val | (u64 0xffffffff << 32), h];
+    match vec.append rec[0..3] in_meta with | ok _ -> true | err _ -> false
+  )
   | t in_meta in_words in_ pre text n when (text ≤ slice.len t) ∧ (n ≤ slice.len t - text) -> (
     let woff := vec.len in_words;
     let h := hash_bytes_t t text n (hash2_v (u64 pre) (u64 nk_str));
@@ -750,8 +823,8 @@ let par_scan_bytes : bytes -> u32 -> u32 -> par_slice_out / alloc, state, diverg
     let span := match start_ < end_ with | true -> end_ - start_ | false -> 0;
     let nodes : vec u32 := mut (vec.empty ()); let rest : vec u8 := mut (vec.empty ());
     let in_meta : vec u64 := mut (vec.empty ()); let in_words : vec u64 := mut (vec.empty ());
-    (match reserve (div span 5) nodes with | ok _ -> () | err _ -> ());
-    (match reserve (div span 5) rest with | ok _ -> () | err _ -> ());
+    (match reserve (div span 8) nodes with | ok _ -> () | err _ -> ());
+    (match reserve (div span 12) rest with | ok _ -> () | err _ -> ());
     let (bi, ei, cnt, okm) := scan_loop t start_ end_ nodes rest in_meta in_words 0 0 0 0 0 0 0;
     par_slice_out (
       nodes := mem.replace nodes (vec.empty ()), rest := mem.replace rest (vec.empty ()),
@@ -835,8 +908,8 @@ let append_in_meta_one : mut (vec u64) -> ref (vec u64) -> u32 -> u32 -> u64 -> 
       let w1 := src[i + 1];
       let w2 := src[i + 2];
       let woff := w1 & 0xffffffff;
-      let ptr := base_addr + (woff << 3) + 4;
       let len_ := w1 >> 32;
+      let ptr := match decide_bool (len_ = 0xffffffff) with | true -> woff | false -> (base_addr + (woff << 3) + 4);
       let rec : array u64 4 := [w0, ptr, len_, w2];
       (match vec.append rec[0..4] dst with | ok _ -> () | err _ -> fail no_memory);
       append_in_meta_one dst src (i + 3) n base_addr

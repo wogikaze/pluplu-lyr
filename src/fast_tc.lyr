@@ -139,9 +139,6 @@ let fast_tc1_w : mut ram -> u64 -> u32 -> u32 :=
 let fast_tc1_ty : mut ram -> u64 -> u32 -> u32 :=
   | m _ v -> val_get_u32 m v 1
 
-let fast_tc1_cod : mut ram -> u64 -> u32 -> u32 :=
-  | m _ v -> val_get_u32 m v 4
-
 // at(v).ty |= marks
 let fast_tc1_mark_ty : mut ram -> u64 -> u32 -> u32 -> () / state :=
   | m _ v marks -> (
@@ -166,25 +163,6 @@ let {pub} fk_ensure_sort : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge,
           | true -> n
           | false -> (
             let why := lit m "type expected";
-            fast_fail m why;
-            u32 0
-          )
-      )
-  )
-
-// V FK::ensure_pi(V t)  (fast_tc.cpp:44)
-let {pub} fk_ensure_pi : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self t -> (
-    let p := fk_is_pi m self t;
-    match p with
-      | true -> t
-      | false -> (
-        let n := fk_whnf m self t;
-        let pn := fk_is_pi m self n;
-        match pn with
-          | true -> n
-          | false -> (
-            let why := lit m "function expected";
             fast_fail m why;
             u32 0
           )
@@ -1115,10 +1093,6 @@ let fast_tc1_type_lam_any : mut ram -> u64 -> bool -> u32 -> u32 -> u64 -> u32 /
     | false -> fk_type_lam m self row top cx
     | true -> fk_type_lam_true m self row top cx
 
-// V FK::type_miss<true>(u32 row, const V* top, u64 cx)  (fast_tc.cpp:339)
-let {pub} fk_type_miss : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx -> fast_tc1_type_miss m self true row top cx
-
 // bool is_eager_reduce(u32 row)  (fast_tc.cpp:362)
 let {pub} fast_tc_is_eager_reduce : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m row -> (
@@ -1141,17 +1115,6 @@ let {pub} fast_tc_is_eager_reduce : mut ram -> u32 -> bool / alloc, state, diver
           )
       )
   )
-
-// if (all && row_tag(row) == T_APP) shown = x;  (fast_tc.cpp:377, 419)
-let fast_tc1_show : mut ram -> u64 -> u32 -> u32 -> bool -> () / alloc, state, diverge, fail escape :=
-  | m self row x all -> match all with
-    | false -> ()
-    | true -> (
-      let k := fast_tc_row_tag m row;
-      match decide_bool (k = t_app) with
-        | true -> (m.fk_shown_v := x;)
-        | false -> ()
-    )
 
 // if (!(A & ~x & OPEN)) at(x).ty = (at(x).ty & ~(ID_MASK | TY_CHECKED)) | A | TY_CHECKED;
 let fast_tc1_note_type : mut ram -> u64 -> u32 -> u32 -> () / state :=
@@ -1689,17 +1652,6 @@ let fast_tc1_values_from : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 -> 
       fkf_set m t j x;
       fast_tc1_values_from m self top cx ar t i (j + 1) k
     )
-
-// V FK::type_app<false>(u32 row, const V* top, u64 cx)  (fast_tc.cpp:477)
-let {pub} fk_type_app : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx -> fast_tc1_type_app m self false row top cx
-
-// V FK::type_app_call<false>(u32 row, const V* top, u64 cx)  (fast_tc.cpp:575)
-let {pub} fk_type_app_call : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx -> fast_tc1_type_app m self false row top cx
-
-// FK::Loose is { u32 key[14], val, typ; }: the offset of typ (layouts.txt has none)
-let fast_tc1_loose_typ : u64 := 60
 
 // V FK::cached_miss<(FK::Kind)2>(u32 row, const V* top, u64 cx, slot, key)  (fast_tc.cpp:578)
 let {pub} fast_tc_fk_cached_miss :
@@ -3095,18 +3047,6 @@ let fk_try_unfold_proj_app_v : mut ram -> u64 -> u32 -> u32 / alloc, state, dive
         match decide_bool (e_new = e) with
           | true -> 0
           | false -> e_new
-      )
-  )
-
-// bool FK::try_unfold_proj_app(V e, V* out)  (fast_tc.cpp:1090)
-let {pub} fk_try_unfold_proj_app : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self e out_ -> (
-    let e_new := fk_try_unfold_proj_app_v m self e;
-    match e_new with
-      | 0 -> false
-      | _ -> (
-        st32 m out_ e_new;
-        true
       )
   )
 

@@ -2477,12 +2477,22 @@ let {pub} worker_index_names : mut ram -> u64 -> () / alloc, state, diverge, fai
 let {pub} worker_store_name_str_h : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self names room mask id pre s n h -> (
     let e := names + u64 id * nameent_sizeof;
-    let lk := n | (nk_str << 30);
+    let lk := match n with | 0xffffffff -> (nk_num << 30) | _ -> (n | (nk_str << 30));
     st64 m (e + nameent_pre) (u64 pre | (u64 lk << 32));
     st64 m (e + nameent_str) s;
     match id < room with
       | false -> ()
       | true -> worker_index_place m self mask id h (u32 (h & 0xffffffff)) 0
+  )
+
+let {pub} worker_put_name_h : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
+  | m self in_ pre s n h -> (
+    worker_ref m self 0 (u64 pre);
+    worker_define m self 0 in_;
+    let names := ld64 m (gv_g + store_names);
+    let room := ld32 m gv_g_name_room;
+    let mask := ld32 m (gv_g + store_name_index_mask);
+    worker_store_name_str_h m self names room mask (u32 (in_ & 0xffffffff)) pre s n h
   )
 
 let {pub} worker_store_name_str_t : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=

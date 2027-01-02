@@ -74,15 +74,7 @@ let env.core.mem.(alloc, mut, ref)
 let env.core.num.(u32, u64)
 let env.std.(vec)
 
-// FK::Loose { u32 key[14], val, typ; }, 64 bytes  (fast.h:278)
-let fkloose_val : u64 := 56
-let fkloose_typ : u64 := 60
-
 let fk_one32 : u32 := 1
-
-// The offset of the member FK::field_rows. lay_fast_h calls it fk_field_rows, which is
-// also the name of the constant FK::FIELD_ROWS in const_fast_h.
-let fk_off_field_rows : u64 := 16376
 
 // void HTab::HTab()  (fast.h:136)
 let {pub} htab_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=

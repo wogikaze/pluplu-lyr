@@ -1620,19 +1620,6 @@ let {pub} work_left : mut ram -> bool / alloc, state, diverge, fail escape :=
 let worker_alone : mut ram -> () / alloc, state, diverge, fail escape :=
   | _ -> ()
 
-// check.cpp:587-589
-let worker_check : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m w t -> (
-    let ready := ldb m (w + workerstate_ready);
-    (match ready with
-      | false -> new_kernels m w
-      | true -> ());
-    let both := ldb m gv_g_both;
-    match both with
-      | true -> run_both m w t
-      | false -> run_task m w t
-  )
-
 // the lambda run of worker (check.cpp:582-590)
 let worker_run : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m w t -> (

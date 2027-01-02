@@ -295,16 +295,6 @@ let sha256_compress_mut : mut (array u32 8) -> mut (array u32 16) -> () / state 
     h[7] := h[7] + s[7];
   )
 
-// Pure native SHA-256 block compression over an 8-word state and 16 big-endian words.
-let {pub} sha256_compress_native : mut (array u32 8) -> ref (array u32 16) -> () / state :=
-  | h blk -> (
-    let w : array u32 16 := mut [
-      blk[0], blk[1], blk[2], blk[3], blk[4], blk[5], blk[6], blk[7],
-      blk[8], blk[9], blk[10], blk[11], blk[12], blk[13], blk[14], blk[15],
-    ];
-    sha256_compress_mut h w
-  )
-
 // One-shot SHA-256 of a pre-padded 16-word big-endian block, returning the first 16 bytes
 // as two big-endian u64s: (h0 << 32 | h1, h2 << 32 | h3). Clobbers w.
 let {pub} sha256_block_d16 : mut (array u32 16) -> (u64, u64) / state :=
