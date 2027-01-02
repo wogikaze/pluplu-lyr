@@ -598,13 +598,6 @@ let levels_mk_probe :
       )
   )
 
-// v[l].info
-let levels_info : mut ram -> u64 -> u32 -> u32 / fail escape :=
-  | m self l -> (
-    let vd := ld64 m (self + levels_v + vec_d);
-    ld32 m (vd + u64 l * lent_sizeof + lent_info)
-  )
-
 // the rest of mk when the level is new, level.cpp:234-257
 let levels_mk_new : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self kind a b j -> (

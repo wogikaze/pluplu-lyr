@@ -1,7 +1,7 @@
 // One process per kernel. Use the production entry points, including for
 // private cache and intern helpers. Check the result outside the timed loop.
 let env.core.(
-  array.(array), bool.(false, true), effect.(attempt, diverge, fail, log, state),
+  array.(array, vec), bool.(false, true), effect.(attempt, diverge, fail, log, state),
   io.(println), mem.(alloc, mut), num.(u32, u64), option.(none, some),
   result.(err, ok), text.(string),
 )
@@ -41,8 +41,12 @@ let setup : mut ram -> u64 / alloc, state, diverge, fail escape :=
     let top := fkf_alloc m 12;
     fkf_set m top 0 17;
     let rows : array u32 8 := [0, 0, t_bvar, 0, t_mdata, 1, 0, 0];
-    (match vec.append rows[0..8] m.nodes with
+    let sl : vec u32 := mut (vec.empty ());
+    (match vec.append rows[0..8] sl with
       | err _ -> fail (bug m "cannot allocate rows")
+      | ok _ -> ());
+    (match vec.push sl m.nodes with
+      | err _ -> fail (bug m "cannot push slab")
       | ok _ -> ());
     let _ := fkc_set_places m 60 54 60 60 60 60;
     let (_, slot) := fkc_loose_lookup_val m 4095 12 1 0;

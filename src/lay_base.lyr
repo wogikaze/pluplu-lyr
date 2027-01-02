@@ -1,19 +1,7 @@
-// Offsets of the structs of pluplu's base.cpp, in bytes. Written by scripts/layouts.py.
 let env.core.num.(u64)
-
-// Pool  (base.cpp:60)
 let {pub} pool_sizeof : u64 := 262400
-let {pub} pool_room : u64 := 0    // char*, 8
-let {pub} pool_mutex : u64 := 8    // std::mutex, 40
-let {pub} pool_used : u64 := 48    // size_t, 8
-let {pub} pool_kept : u64 := 56    // Pool::Block*[25], 200
-let {pub} pool_size_of : u64 := 256    // u8[262144], 262144
-
-// Pool::Block  (base.cpp:63)
-let {pub} poolblock_sizeof : u64 := 8
-let {pub} poolblock_next : u64 := 0    // Pool::Block*, 8
-
-// Job  (base.cpp:311)
-let {pub} job_sizeof : u64 := 16
-let {pub} job_next : u64 := 0    // std::atomic<long unsigned int>, 8
-let {pub} job_end : u64 := 8    // uintptr_t, 8
+let {pub} pool_room : u64 := 0
+let {pub} pool_used : u64 := 48
+let {pub} pool_kept : u64 := 56
+let {pub} pool_size_of : u64 := 256
+let {pub} poolblock_next : u64 := 0

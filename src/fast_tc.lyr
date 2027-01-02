@@ -1376,16 +1376,23 @@ let {pub} fk_type_twice : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / al
   )
 
 // while (row_tag(fn) == T_APP) { n++; fn = G.nodes[fn].a; }
-let fast_tc1_spine_count_s : ref (slice u32) -> u32 -> u32 -> (u32, u32) / diverge :=
-  | ns n fn -> (
+let fast_tc1_spine_count_s : ref (slice (vec u32)) -> u32 -> u32 -> (u32, u32) / diverge :=
+  | slabs n fn -> (
     let i := fn << 1;
-    match true with
-      | _ when (i < 0xffffffff) ∧ (i + 1 < slice.len ns) -> (
-        match decide_bool ((ns[i] & 15) = t_app) with
-          | false -> (n, fn)
-          | true -> fast_tc1_spine_count_s ns (n + 1) ns[i + 1]
+    let s := u32 ((u64 (i >> 19) * 0xaaaaaaab) >> 33);
+    let o := i - s * 1572864;
+    match s < slice.len slabs with
+      | false -> (n, fn)
+      | true -> (
+        let ns := vec.view (ref slabs[s]);
+        match true with
+          | _ when (o < 0xffffffff) ∧ (o + 1 < slice.len ns) -> (
+            match decide_bool ((ns[o] & 15) = t_app) with
+              | false -> (n, fn)
+              | true -> fast_tc1_spine_count_s slabs (n + 1) ns[o + 1]
+          )
+          | _ -> (n, fn)
       )
-      | _ -> (n, fn)
   )
 
 let fast_tc1_spine_count : mut ram -> u32 -> u32 -> (u32, u32) / diverge :=
@@ -1395,20 +1402,27 @@ let fast_tc1_spine_count : mut ram -> u32 -> u32 -> (u32, u32) / diverge :=
 
 // for (u32 r = row; k < n; r = G.nodes[r].a) ar[k++] = G.nodes[r].b;
 // Borrow shared/local nodes once and write directly into the frame slice.
-let fast_tc1_spine_all_s : ref (slice u32) -> mut (slice u32) -> u32 -> u32 -> () / state, diverge :=
-  | ns fr r rem -> match rem with
+let fast_tc1_spine_all_s : ref (slice (vec u32)) -> mut (slice u32) -> u32 -> u32 -> () / state, diverge :=
+  | slabs fr r rem -> match rem with
     | 0 -> ()
     | _ -> (
       let i := r << 1;
-      let (a, b) := match true with
-        | _ when (i < 0xfffffffe) ∧ (i + 2 < slice.len ns) -> (ns[i + 1], ns[i + 2])
-        | _ -> (u32 0, u32 0);
+      let s := u32 ((u64 (i >> 19) * 0xaaaaaaab) >> 33);
+      let o := i - s * 1572864;
+      let (a, b) := match s < slice.len slabs with
+        | false -> (u32 0, u32 0)
+        | true -> (
+          let ns := vec.view (ref slabs[s]);
+          match true with
+            | _ when (o < 0xfffffffe) ∧ (o + 2 < slice.len ns) -> (ns[o + 1], ns[o + 2])
+            | _ -> (u32 0, u32 0)
+        );
       let idx := rem - 1;
       (match true with | _ when idx < slice.len fr -> (fr[idx] := b;) | _ -> ());
-      fast_tc1_spine_all_s ns fr a idx
+      fast_tc1_spine_all_s slabs fr a idx
     )
 
-let fast_tc1_spine_all_v : ref (slice u32) -> mut (vec u32) -> u32 -> u32 -> u32 -> () / state, diverge :=
+let fast_tc1_spine_all_v : ref (slice (vec u32)) -> mut (vec u32) -> u32 -> u32 -> u32 -> () / state, diverge :=
   | ns fvec ar r n when (n ≤ ar) ∧ (ar ≤ vec.len fvec) -> (
     let fr := mut fvec[ar - n..ar];
     fast_tc1_spine_all_s ns fr r n
@@ -2156,9 +2170,6 @@ let fk_enter_lets_of : mut ram -> u64 -> bool -> u32 -> u32 -> u64 -> (u32, u32,
   )
 
 // FK::enter_lets<false>  (fast_tc.cpp:714)
-let {pub} fk_enter_lets : mut ram -> u64 -> u32 -> u32 -> u64 -> (u32, u32, u64) / alloc, state, diverge, fail escape :=
-  | m self row top cx -> fk_enter_lets_of m self false row top cx
-
 // FK::enter_lets<true>  (fast_tc.cpp:714)
 let {pub} fk_enter_lets_true : mut ram -> u64 -> u32 -> u32 -> u64 -> (u32, u32, u64) / alloc, state, diverge, fail escape :=
   | m self row top cx -> fk_enter_lets_of m self true row top cx
@@ -3180,14 +3191,6 @@ let fk_step_on_budget_v : mut ram -> u64 -> u32 -> u64 -> bool -> (i32, u32) / a
       )
   )
 
-// int FK::step_on_budget(V v, V* out, u64 budget, bool far)  (fast_tc.cpp:1127)
-let {pub} fk_step_on_budget : mut ram -> u64 -> u32 -> u64 -> u64 -> bool -> i32 / alloc, state, diverge, fail escape :=
-  | m self v out_ budget far -> (
-    let (r, ov) := fk_step_on_budget_v m self v budget far;
-    (match r with | 1 -> st32 m out_ ov | _ -> ());
-    r
-  )
-
 // the loop of step_or_settle (fast_tc.cpp:1174-1180): 0 it returned false, 1 true, 2 the loop ended
 let fk_step_or_settle_from_v :
   mut ram -> u64 -> u32 -> bool -> u64 -> u64 -> (u32, u32, u64) / alloc, state, diverge, fail escape :=
@@ -3241,16 +3244,6 @@ let fk_step_or_settle_v :
           | false -> fk_step m self v;
         (false, r, pair2)
       )
-  )
-
-// bool FK::step_or_settle(V v, V* out, bool far, FK::Unsettled* pair)  (fast_tc.cpp:1173)
-let {pub} fk_step_or_settle : mut ram -> u64 -> u32 -> u64 -> bool -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self v out_ far pair -> (
-    let p0 := ld64 m pair;
-    let (settled, ov, p1) := fk_step_or_settle_v m self v far p0;
-    st64 m pair p1;
-    (match settled with | false -> st32 m out_ ov | true -> ());
-    settled
   )
 
 // the loop of decide (fast_tc.cpp:1193-1199)
@@ -3437,31 +3430,6 @@ let fk_def_eq_core_data_ctor : mut ram -> u64 -> u32 -> bool / alloc, state, div
       )
   )
 
-// is_const0(v, WK.Bool_true) || is_const0(v, WK.Bool_false)
-let fk_def_eq_core_is_bool : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m self v -> (
-    let tname := m.wk_v[18];
-    let a := fk_is_const0 m self v tname;
-    match a with
-      | true -> true
-      | false -> (
-        let fname := m.wk_v[19];
-        fk_is_const0 m self v fname
-      )
-  )
-
-// is_const0(x, ..) && decide(y, at(x).a), lines 1618 and 1619
-let fk_def_eq_core_decide : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m self x y -> (
-    let b := fk_def_eq_core_is_bool m self x;
-    match b with
-      | false -> false
-      | true -> (
-        let name := val_get_u32 m x 6;
-        fk_decide m self y name
-      )
-  )
-
 // lines 1618 to 1632: single tag check on t and s before touching bool/reflect!
 let fk_def_eq_core_bools : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self t s -> (
@@ -3519,30 +3487,6 @@ let fk_def_eq_core_bools : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, d
           | 2 -> 2
           | 1 -> 1
           | _ -> 0
-      )
-  )
-
-// Proofs by reflection: a closed t against Bool.true is evaluated outright.
-// A file may have its own Bool.true, a type at that; so the levels count.
-// (lines 1622 to 1627)
-let fk_def_eq_core_reflect : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m self t s -> (
-    let op := fk_is_open m t;
-    let closed_ := match op with
-      | false -> true
-      | true -> m.fk_eager_v;
-    let want := match closed_ with
-      | false -> false
-      | true -> (
-        let tname := m.wk_v[18];
-        fk_is_const0 m self s tname
-      );
-    match want with
-      | false -> false
-      | true -> (
-        let w := fk_whnf m self t;
-        let tname := m.wk_v[18];
-        fk_is_const0 m self w tname
       )
   )
 
@@ -3915,19 +3859,6 @@ let fk_lazy_delta_step_v :
       | _ -> (early, tn3, sn3, pair3)
   )
 
-// Status FK::lazy_delta_step(V* t_n, V* s_n, FK::Unsettled* pair)  (fast_tc.cpp:1202)
-let {pub} fk_lazy_delta_step : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self t_n s_n pair -> (
-    let tn0 := ld32 m t_n;
-    let sn0 := ld32 m s_n;
-    let p0 := ld64 m pair;
-    let (st, tn1, sn1, p1) := fk_lazy_delta_step_v m self tn0 sn0 p0;
-    st32 m t_n tn1;
-    st32 m s_n sn1;
-    st64 m pair p1;
-    st
-  )
-
 // Zero-stack_alloc predecessor: returns 0 if not a nat succ, else pred V.
 let fk_nat_pred_w : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self v w -> match w & 15 with
@@ -3968,19 +3899,6 @@ let fk_nat_pred_w : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge,
         | _ -> 0
     )
     | _ -> 0
-
-// bool FK::is_nat_succ(V v, V* pred)  (fast_tc.cpp:1264)
-let {pub} fk_is_nat_succ : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self v pred -> (
-    let w := val_get_u32 m v 0;
-    let p := fk_nat_pred_w m self v w;
-    match p with
-      | 0 -> false
-      | _ -> (
-        st32 m pred p;
-        true
-      )
-  )
 
 // Compare (x + m) + n, or more such sums within each other, with x + k, but do
 // not evaluate x. For concrete offsets with m + n = k, the two checked equations
@@ -4194,17 +4112,6 @@ let fk_lazy_delta_v :
           )
           | _ -> (r, a, b)
       )
-  )
-
-let {pub} fk_lazy_delta : mut ram -> u64 -> u64 -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
-  | m self t_n s_n pair -> (
-    let a := ld32 m t_n;
-    let b := ld32 m s_n;
-    let p0 := ld64 m pair;
-    let (r, tn, sn) := fk_lazy_delta_v m self a b p0;
-    st32 m t_n tn;
-    st32 m s_n sn;
-    r
   )
 
 let fk_lazy_delta_multi :
@@ -4477,21 +4384,6 @@ let fk_try_eta_rec_v : mut ram -> u64 -> u32 -> u32 -> i32 / alloc, state, diver
         match decide_bool (kind = dk_rec) with
           | false -> 0 - 1
           | true -> fk_try_eta_rec_major_v m self t s s_info
-      )
-  )
-
-// A recursor short of its major premise, on a type with eta or K: give it
-// variables up to the major premise; if it then computes, compare t given
-// the same variables with the result.
-// bool FK::try_eta_rec(V t, V s, int* res)  (fast_tc.cpp:1397)
-let {pub} fk_try_eta_rec : mut ram -> u64 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self t s res -> (
-    let r := fk_try_eta_rec_v m self t s;
-    match r < 0 with
-      | true -> false
-      | false -> (
-        st32 m res (u32 r);
-        true
       )
   )
 

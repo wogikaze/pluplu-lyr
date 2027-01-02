@@ -1,5 +1,5 @@
 // Port of pluplu's fast_whnf.cpp (lines 8 to 521).
-let env.core.array.(slice)
+let env.core.array.(slice, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
@@ -1004,15 +1004,6 @@ let ind_prepare : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> option rec_info 
         | _ -> none
   )
 
-let ind_known : mut ram -> u64 -> u64 -> u64 -> bool :=
-  | m self rec_ hidden -> (
-    let i := rec_slot rec_;
-    match true with
-      | _ when (i < vec.len m.fk_rec) ∧ (self = m.fk_rec[i].owner) ∧ (hidden = m.fk_rec[i].hidden)
-        ∧ (rec_ = m.fk_rec[i].decl) -> true
-      | _ -> false
-  )
-
 // hidden_at and hidden_n are adjacent u32s. Visibility changes within
 // a session as each part of an inductive block becomes available.
 let ind_lookup : mut ram -> u64 -> u64 -> u64 -> option rec_info / alloc, state, diverge, fail escape :=
@@ -1329,18 +1320,25 @@ let {pub} dropping_second : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge
 
 // do { row = G.nodes[row].b; k++; } while (...)  (fast_whnf.cpp:368-371)
 // Hoisted slice over m.nodes returning (row, k) in 2 registers (zero heap alloc).
-let apply_binders_s : ref (slice u32) -> u32 -> u32 -> u32 -> (u32, u32) / diverge :=
-  | ns row k n -> match k < n with
+let apply_binders_s : ref (slice (vec u32)) -> u32 -> u32 -> u32 -> (u32, u32) / diverge :=
+  | slabs row k n -> match k < n with
     | false -> (row, k)
     | true -> (
       let i := row << 1;
-      match true with
-        | _ when (i < 0xfffffffe) ∧ (i + 2 < slice.len ns) -> (
-          match decide_bool ((ns[i] & 15) = t_lam) with
-            | true -> apply_binders_s ns ns[i + 2] (k + 1) n
-            | false -> (row, k)
+      let s := u32 ((u64 (i >> 19) * 0xaaaaaaab) >> 33);
+      let o := i - s * 1572864;
+      match s < slice.len slabs with
+        | false -> (row, k)
+        | true -> (
+          let ns := vec.view (ref slabs[s]);
+          match true with
+            | _ when (o < 0xfffffffe) ∧ (o + 2 < slice.len ns) -> (
+              match decide_bool ((ns[o] & 15) = t_lam) with
+                | true -> apply_binders_s slabs ns[o + 2] (k + 1) n
+                | false -> (row, k)
+            )
+            | _ -> (row, k)
         )
-        | _ -> (row, k)
     )
 
 // Keep extending the frame while the next beta step is visible in

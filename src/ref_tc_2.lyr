@@ -1978,17 +1978,6 @@ let rk_is_unit_like_lparams : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc
         )
   )
 
-// Lv* lv = tmp; if (nls > 8) { big.resize(nls); lv = big.d; }
-let rk_is_unit_like_room : mut ram -> u64 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
-  | m tmp big_ nls -> (
-    match 8 < nls with
-      | false -> tmp
-      | true -> (
-        vec_resize m big_ 4 (u64 nls);
-        vec_data m big_
-      )
-  )
-
 // from const Decl* I_info = get(I_name) to the end (ref_tc.cpp:1748)
 let rk_is_unit_like_ctor : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self ind ind_name base nargs -> (

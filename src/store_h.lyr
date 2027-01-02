@@ -10,8 +10,8 @@ let env.package.lay_store_h.(
   store_nnames, store_nodes,
 )
 let env.package.machine.(
-  escape, ld32, ld64, ld8, no_memory, ram, ro_decl_at, ro_don_at, ro_node_at, ro_node_wa,
-  ro_node_wa_rep, ro_node_wab, ro_node_wabc, st32, st8,
+  escape, ld32, ld64, ld8, no_memory, node_slab_idx, node_slab_u32, nodes_grow_to, ram, ro_decl_at, ro_don_at,
+  ro_node_at, ro_node_wa, ro_node_wa_rep, ro_node_wab, ro_node_wabc, st32, st8,
 )
 let env.core.arith.(div)
 let env.core.array.(array, slice, vec)
@@ -23,74 +23,41 @@ let env.core.result.(err, ok)
 let env.std.(slice, vec)
 let env.alloc.vec.(reserve)
 
-// ---- Native Store.nodes (m.nodes : vec u32, 6 u32s per node; row = number * 3, base = row * 2)
-
-let nodes_zero_grow : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail escape :=
-  | xs want -> match vec.len xs < want with
-    | false -> ()
-    | true -> (
-      let tile : array u32 64 := [
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-      ];
-      match vec.append tile[0..64] xs with
-        | ok _ -> nodes_zero_grow xs want
-        | err _ -> fail no_memory
-    )
+// ---- Native Store.nodes (m.nodes : vec (vec u32), 262144 nodes = 1572864 u32s/slab)
 
 let {pub} rows_reset_native : mut ram -> () / state :=
   | m -> vec.truncate 0 m.nodes
 
-let reserve_u32 : u32 -> mut (vec u32) -> bool / alloc, state :=
-  | n xs -> match reserve n xs with
-    | ok _ -> true
-    | err _ -> false
-
 let {pub} rows_reserve_native : mut ram -> u32 -> () / alloc, state, fail escape :=
   | m ecap -> match vec.len m.nodes with
     | 0 -> (
-      let want0 := u64 ecap * 6;
-      let want : u32 := match want0 < 8388608 with
-        | true -> u32 (want0 & 0xffffffff)
-        | false -> 8388608;
-      match reserve_u32 want m.nodes with
-        | true -> ()
-        | false -> fail no_memory
+      let want := ((ecap + 262143) >> 18) + 1;
+      match reserve want m.nodes with | ok _ -> () | err _ -> fail no_memory
     )
     | _ -> ()
 
 let {pub} row_get_field : mut ram -> u32 -> u32 -> u32 :=
   | m row off -> ro_node_at (ref m) ((row << 1) + off)
 
-let eval_call_lams_s : ref (slice u32) -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / diverge :=
-  | ns tag row n k -> match k < n with
+let eval_call_lams_s : ref (slice (vec u32)) -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / diverge :=
+  | slabs tag row n k -> match k < n with
     | false -> (row, k)
     | true -> (
       let i := row << 1;
-      match true with
-        | _ when (i < 0xfffffffe) ∧ (i + 2 < slice.len ns) -> (
-          match decide_bool ((ns[i] & 15) = tag) with
-            | false -> (row, k)
-            | true -> (
-              let b := ns[i + 2];
-              let k1 := k + 1;
-              match k1 < n with
-                | false -> (b, k1)
-                | true -> (
-                  let j := b << 1;
-                  match true with
-                    | _ when (j < 0xfffffffe) ∧ (j + 2 < slice.len ns) -> (
-                      match decide_bool ((ns[j] & 15) = tag) with
-                        | false -> (b, k1)
-                        | true -> eval_call_lams_s ns tag ns[j + 2] n (k1 + 1)
-                    )
-                    | _ -> (b, k1)
-                )
+      let s := u32 ((u64 (i >> 19) * 0xaaaaaaab) >> 33);
+      let o := i - s * 1572864;
+      match s < slice.len slabs with
+        | false -> (row, k)
+        | true -> (
+          let sl := vec.view (ref slabs[s]);
+          match true with
+            | _ when (o < 0xfffffffe) ∧ (o + 2 < slice.len sl) -> (
+              match decide_bool ((sl[o] & 15) = tag) with
+                | false -> (row, k)
+                | true -> eval_call_lams_s slabs tag sl[o + 2] n (k + 1)
             )
+            | _ -> (row, k)
         )
-        | _ -> (row, k)
     )
 
 let {pub} ro_eval_call_lams : ref ram -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / diverge :=
@@ -155,33 +122,38 @@ let {pub} row_first_copy : mut ram -> u32 -> u32 :=
       | _ -> rep
   )
 
+let slab_set_one : mut (vec u32) -> u32 -> u32 -> () / state :=
+  | sl o v when o < vec.len sl -> (sl[o] := v;)
+  | _ _ _ -> ()
+
+let slab_set_cas : mut (vec u32) -> bool -> u32 -> u32 -> u32 -> () / state :=
+  | sl late o was v when o < vec.len sl -> match late with
+    | false -> (sl[o] := v;)
+    | true -> match decide_bool (sl[o] = was) with | true -> (sl[o] := v;) | false -> ()
+  | _ _ _ _ _ -> ()
+
 let {pub} row_set_field : mut ram -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m row off v -> (
     let base := row << 1;
-    let idx := base + off;
-    (match idx < vec.len m.nodes with
-      | true -> ()
-      | false -> nodes_zero_grow m.nodes (base + 6));
-    match true with
-      | _ when idx < vec.len m.nodes -> (m.nodes[idx] := v;)
-      | _ -> ()
+    let s := node_slab_idx base;
+    let o := base - s * node_slab_u32 + off;
+    let ok_ := match s < vec.len m.nodes with
+      | true -> o < vec.len m.nodes[s]
+      | false -> false;
+    (match ok_ with | true -> () | false -> nodes_grow_to m.nodes (base + 6));
+    match s < vec.len m.nodes with
+      | true -> slab_set_one m.nodes[s] o v
+      | false -> ()
   )
 
 let {pub} row_set_field_cas : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> () / state :=
   | m late row off was v -> (
-    let idx := (row << 1) + off;
-    match true with
-      | _ when idx < vec.len m.nodes -> (
-        match late with
-          | false -> (m.nodes[idx] := v;)
-          | true -> (
-            let had := m.nodes[idx];
-            match decide_bool (had = was) with
-              | true -> (m.nodes[idx] := v;)
-              | false -> ()
-          )
-      )
-      | _ -> ()
+    let base := row << 1;
+    let s := node_slab_idx base;
+    let o := base - s * node_slab_u32 + off;
+    match s < vec.len m.nodes with
+      | true -> slab_set_cas m.nodes[s] late o was v
+      | false -> ()
   )
 
 let nodes_set_all : mut (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> () / state :=
@@ -200,11 +172,15 @@ let nodes_set_all : mut (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u
 let {pub} row_set_all : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m row w a b c hi rep -> (
     let i0 := row << 1;
-    let i5 := i0 + 5;
-    (match i5 < vec.len m.nodes with
-      | true -> ()
-      | false -> nodes_zero_grow m.nodes (i0 + 6));
-    nodes_set_all m.nodes i0 w a b c hi rep
+    let s := node_slab_idx i0;
+    let o := i0 - s * node_slab_u32;
+    let ok_ := match s < vec.len m.nodes with
+      | true -> (o < 0xfffffffa) ∧ (o + 5 < vec.len m.nodes[s])
+      | false -> false;
+    (match ok_ with | true -> () | false -> nodes_grow_to m.nodes (i0 + 6));
+    match s < vec.len m.nodes with
+      | true -> nodes_set_all m.nodes[s] o w a b c hi rep
+      | false -> ()
   )
 
 let {pub} row_set_wabc : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=

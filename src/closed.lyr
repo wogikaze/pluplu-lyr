@@ -297,11 +297,6 @@ let cm_cell_get : mut cmach -> u32 -> u64 :=
     | _ when i < vec.len cm.h0 -> cm.h0[i]
     | _ -> 0
 
-let cm_cell_set : mut cmach -> u32 -> u64 -> () / state :=
-  | cm i c -> match true with
-    | _ when i < vec.len cm.h0 -> (cm.h0[i] := c;)
-    | _ -> ()
-
 let cm_alloc_slow : mut cmach -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | cm c -> (
     (match decide_bool (vec.len cm.h0 = crowded_cells) with
@@ -1731,15 +1726,43 @@ let cm_env_step : mut (slice u64) -> u32 -> u32 -> u32 / state, diverge :=
     )
     | _ -> 0
 
-let cm_proj_cell : ref (slice u32) -> mut (slice u64) -> ref (slice u64) -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
-  | nodes h0 decls ce a b r -> (
-    let ri := r << 1;
-    let obj := match true with
-      | _ when (ri < 0xffffffff) ∧ (ri + 1 < slice.len nodes) -> (
-        match nodes[ri] & 15 with
-          | 0 -> cm_env_step h0 ce nodes[ri + 1]
-          | _ -> 0
+let cm_node_w : ref (slice (vec u32)) -> u32 -> u32 :=
+  | slabs bi -> (
+    let s := u32 ((u64 (bi >> 19) * 0xaaaaaaab) >> 33);
+    let o := bi - s * 1572864;
+    match s < slice.len slabs with
+      | false -> 0
+      | true -> (let sl := vec.view (ref slabs[s]); match o < slice.len sl with | true -> sl[o] | false -> 0)
+  )
+
+let cm_node_wa : ref (slice (vec u32)) -> u32 -> (u32, u32) :=
+  | slabs bi -> (
+    let s := u32 ((u64 (bi >> 19) * 0xaaaaaaab) >> 33);
+    let o := bi - s * 1572864;
+    match s < slice.len slabs with
+      | false -> (0, 0)
+      | true -> (let sl := vec.view (ref slabs[s]); match (o < 0xffffffff) ∧ (o + 1 < slice.len sl) with | true -> (sl[o], sl[o + 1]) | false -> (0, 0))
+  )
+
+let cm_node_wabc : ref (slice (vec u32)) -> u32 -> (bool, u32, u32, u32, u32) :=
+  | slabs ni -> (
+    let s := u32 ((u64 (ni >> 19) * 0xaaaaaaab) >> 33);
+    let o := ni - s * 1572864;
+    match s < slice.len slabs with
+      | false -> (false, 0, 0, 0, 0)
+      | true -> (
+        let sl := vec.view (ref slabs[s]);
+        match (o < 0xfffffffd) ∧ (o + 3 < slice.len sl) with
+          | true -> (true, sl[o], sl[o + 1], sl[o + 2], sl[o + 3])
+          | false -> (false, 0, 0, 0, 0)
       )
+  )
+
+let cm_proj_cell : ref (slice (vec u32)) -> mut (slice u64) -> ref (slice u64) -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
+  | nodes h0 decls ce a b r -> (
+    let (rw, ra) := cm_node_wa nodes (r << 1);
+    let obj := match rw & 15 with
+      | 0 -> cm_env_step h0 ce ra
       | _ -> 0;
     let oc := match true with | _ when (0 < obj) ∧ (obj < slice.len h0) -> h0[obj] | _ -> 0;
     let cx := u32 (oc & 0xffffffff);
@@ -1756,24 +1779,19 @@ let cm_proj_cell : ref (slice u32) -> mut (slice u64) -> ref (slice u64) -> u32 
   )
 
 let cm_force_row_fast :
-  ref (slice u32) -> mut (slice u64) -> mut (slice u32) -> mut (slice u64) -> ref (slice u64)
+  ref (slice (vec u32)) -> mut (slice u64) -> mut (slice u32) -> mut (slice u64) -> ref (slice u64)
   -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32, u32, u32, u32, u32) / state, diverge :=
   | _ _ _ _ _ x ce _ c0 sp 0 -> (2, x, ce, c0, sp, 0)
   | nodes h0 stk cl decls x ce base c0 sp budget -> (
-    let ni := x << 1;
-    match true with
-      | _ when (ni < 0xfffffffd) ∧ (ni + 3 < slice.len nodes) -> (
-        let w := nodes[ni];
-        let a := nodes[ni + 1];
+    let (okn, w, a, b, r) := cm_node_wabc nodes (x << 1);
+    match okn with
+      | true -> (
         let b1 := budget - 1;
         match w & 15 with
           | 3 -> (
-            let b := nodes[ni + 2];
-            let bi := b << 1;
+            let (bw, ba) := cm_node_wa nodes (b << 1);
             match true with
-              | _ when (bi < 0xffffffff) ∧ (bi + 1 < slice.len nodes) -> (
-                let bw := nodes[bi];
-                let ba := nodes[bi + 1];
+              | _ when 0 < bw -> (
                 match bw & 15 with
                   | 0 -> (
                     let id := match ba with
@@ -1829,15 +1847,13 @@ let cm_force_row_fast :
               | _ -> (2, x, ce, c0, sp, budget)
           )
           | 4 -> (
-            let b := nodes[ni + 2];
             match base < sp with
               | true -> (
                 let sp1 := sp - 1;
                 match true with
                   | _ when sp1 < slice.len stk -> (
                     let arg := stk[sp1];
-                    let bi := b << 1;
-                    let bw := match true with | _ when bi < slice.len nodes -> nodes[bi] | _ -> 0;
+                    let bw := cm_node_w nodes (b << 1);
                     match bw < 512 with
                       | true -> cm_force_row_fast nodes h0 stk cl decls b 0 base c0 sp1 b1
                       | false -> match true with
@@ -1856,8 +1872,6 @@ let cm_force_row_fast :
                 | false -> (2, x, ce, c0, sp, budget)
           )
           | 2 -> (
-            let b := nodes[ni + 2];
-            let r := nodes[ni + 3];
             let lv := u64 b | (u64 r << 32);
             let idx := (a & 255) << 3;
             match true with
@@ -1910,8 +1924,7 @@ let cm_force_row_fast :
                         let arg := stk[sp1];
                         let lb := u32 (vc & 0xffffffff);
                         let le := u32 ((vc >> 32) & 0xfffffff);
-                        let bi := lb << 1;
-                        let bw := match true with | _ when bi < slice.len nodes -> nodes[bi] | _ -> 0;
+                        let bw := cm_node_w nodes (lb << 1);
                         match bw < 512 with
                           | true -> cm_force_row_fast nodes h0 stk cl decls lb 0 base c0 sp1 (b1 - 1)
                           | false -> match true with
@@ -1931,8 +1944,6 @@ let cm_force_row_fast :
               | _ -> (2, x, ce, c0, sp, budget)
           )
           | 7 -> (
-            let b := nodes[ni + 2];
-            let r := nodes[ni + 3];
             let j := cm_proj_cell nodes h0 decls ce a b r;
             let vc := match true with | _ when (0 < j) ∧ (j < slice.len h0) -> h0[j] | _ -> 0;
             let vk := u32 (vc >> 60);
@@ -1946,11 +1957,11 @@ let cm_force_row_fast :
           | 11 -> cm_force_row_fast nodes h0 stk cl decls a ce base c0 sp b1
           | _ -> (2, x, ce, c0, sp, budget)
       )
-      | _ -> (2, x, ce, c0, sp, budget)
+      | false -> (2, x, ce, c0, sp, budget)
   )
 
 let cm_force_row_vecs :
-  ref (vec u32) -> mut (vec u64) -> mut (vec u32) -> mut (vec u64) -> ref (vec u64)
+  ref (vec (vec u32)) -> mut (vec u64) -> mut (vec u32) -> mut (vec u64) -> ref (vec u64)
   -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32, u32, u32, u32, u32) / state, diverge :=
   | nodes h0 stk cl decls x ce base c0 sp budget -> (
     let nl := vec.len nodes;

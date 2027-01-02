@@ -44,7 +44,7 @@ let env.package.lay_wk_h.(
 let env.package.level_h.(levels_param, levels_succ)
 let env.package.machine.(
   attempt_begin, attempt_end, escape, g_escape, i32_of_u32, is_rejected, ld32, ld64, ld8,
-  ldb, left, lit, made, memset, need_names, no_memory, out, out_of_fuel, ram, say, say_cstr,
+  ldb, left, lit, made, memset, need_names, no_memory, out, out_of_fuel, ram, ro_node_wabc, say, say_cstr,
   st32, st64, st8, stack_alloc, stack_release, stack_top, stb, strcmp, tell, tell_bytes, tell_cstr, unknown,
   xfree, xmalloc,
 )
@@ -1419,11 +1419,7 @@ let nfp_expr_loop : mut ram -> mut nfp -> () / alloc, state, diverge, fail escap
         let top := wn - 1;
         let fr := match true with | _ when top < vec.len f.work -> f.work[top] | _ -> 0;
         let e := u32 ((fr >> 1) & 0xffffffff);
-        let ni := e << 1;
-        let (w, a, b, c) := match true with
-          | _ when (ni < 0xfffffffd) ∧ (ni + 3 < vec.len m.nodes) ->
-            (m.nodes[ni], m.nodes[ni + 1], m.nodes[ni + 2], m.nodes[ni + 3])
-          | _ -> (0, 0, 0, 0);
+        let (w, a, b, c) := ro_node_wabc (ref m) (e << 1);
         let t := w & 15;
         (match fr & 1 with
           | 0 -> (match ngset_mark f.walked e with

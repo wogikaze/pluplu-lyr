@@ -2449,17 +2449,6 @@ let ind_copy_type_names : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, div
       )
   )
 
-// const u32* Ind::all_names()  (ref_ind.cpp:770)
-let {pub} ind_all_names : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m self -> (
-    let s := ld64 m (self + ind_s);
-    let d := ld64 m (self + ind_d);
-    let n := vec_len m (d + inddecl_types);
-    let a := arena_alloc m (s + rstore_arena) (4 * u64 (n + 1));
-    ind_copy_type_names m d a 0;
-    a
-  )
-
 // ext[2 + ntypes + j] = D.cname[it.c0 + j] (ref_ind.cpp:799)
 let ind_copy_ctor_names : mut ram -> u64 -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m d it to j -> (

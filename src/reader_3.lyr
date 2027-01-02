@@ -53,7 +53,8 @@ let env.package.lay_store_h.(
 )
 let env.package.machine.(
   ctz32, ctz64, decline, div64, escape, file_ld64u, file_ld8, file_memchr, file_release, file_size, i32_of_u32, ld32,
-  ld64, ld8, ldb, lit, made, memcpy, memset, name_idx_clear, name_idx_free, no_memory, out_f64, parse_error, ram, rejected, say, say_cstr,
+  ld64, ld8, ldb, lit, made, memcpy, memset, name_idx_clear, name_idx_free, no_memory, node_slab_mk, node_slab_sh,
+  nodes_grow_to, out_f64, parse_error, ram, rejected, say, say_cstr,
   st32, st64, st8, stack_alloc, stack_release, stack_top, stb, stderr_, try_begin, try_end, u32_of_i32,
   u64_of_i64, unknown, xfree, xmalloc,
 )
@@ -1995,21 +1996,6 @@ let {pub} flush_batch_state : mut ram -> u64 -> u64 -> u64 -> () / alloc, state,
       st32 m (ck + chunk_next + 8) (u32 (n2c & 0xffffffff))
     )
 
-let nodes_grow_fast : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail escape :=
-  | xs want -> match vec.len xs < want with
-    | false -> ()
-    | true -> (
-      let tile : array u32 64 := [
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-        0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
-      ];
-      match vec.append tile[0..64] xs with
-        | ok _ -> nodes_grow_fast xs want
-        | err _ -> fail no_memory
-    )
-
 let nodes_write_6 : mut (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / state :=
   | xs i0 w a b c when (i0 < 0xfffffffa) ∧ (i0 + 6 ≤ vec.len xs) -> (
     let s := mut xs[i0..i0 + 6];
@@ -2024,18 +2010,25 @@ let nodes_write_6 : mut (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / s
   | _ _ _ _ _ _ -> false
 
 let put_row_native_slow : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m i0 w a b c -> (
-    nodes_grow_fast m.nodes (i0 + 6);
-    let _ := nodes_write_6 m.nodes i0 w a b c;
-    ()
+  | m ie w a b c -> (
+    nodes_grow_to m.nodes ((ie + 1) * 6);
+    let s := ie >> node_slab_sh;
+    let o := (ie & node_slab_mk) * 6;
+    match s < vec.len m.nodes with
+      | true -> (let _ := nodes_write_6 m.nodes[s] o w a b c; ())
+      | false -> ()
   )
 
 let put_row_native : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m ie w a b c -> (
-    let i0 := ie * 6;
-    match nodes_write_6 m.nodes i0 w a b c with
+    let s := ie >> node_slab_sh;
+    let o := (ie & node_slab_mk) * 6;
+    let ok_ := match s < vec.len m.nodes with
+      | true -> nodes_write_6 m.nodes[s] o w a b c
+      | false -> false;
+    match ok_ with
       | true -> ()
-      | false -> put_row_native_slow m i0 w a b c
+      | false -> put_row_native_slow m ie w a b c
   )
 
 // Pure leaf branchless literal matchers on native m.t
@@ -3833,7 +3826,7 @@ let {pub} worker_claim : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fa
     let e := worker_claim_from m self row end_ begins;
     st32 m (self + worker_claimed) e;
     match e < 0x2aaaaaaa with
-      | true -> nodes_grow_fast m.nodes (e * 6)
+      | true -> nodes_grow_to m.nodes (e * 6)
       | false -> ()
   )
 

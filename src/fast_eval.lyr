@@ -1836,12 +1836,8 @@ let {pub} fk_lvl_list_miss : mut ram -> u64 -> u64 -> u32 -> u32 / alloc, state,
 
 // Port of pluplu's fast_eval.cpp (lines 607 to 1195).
 
-// FK::Loose (fast.h:278) is not in layouts.txt: u32 key[14], val, typ; alignas(64).
-let loose_sizeof : u64 := 64
-let loose_val : u64 := 56
 // FK::FIELD_ROWS (fast.h:744). consts.txt calls it fk_field_rows, which is also the
 // name of the offset of the member field_rows.
-let field_rows_count : u64 := 1024
 let {pub} field_rows_offset : u64 := 16376
 
 // the rest of sub_of, when the substitution is not known yet (fast_eval.cpp:610)
@@ -2637,10 +2633,6 @@ let {pub} fk_value : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, 
 // V FK::miss<(FK::Kind)0>(u32 row, const V* top, u64 cx)  (fast_eval.cpp:921)
 let {pub} fast_eval_fk_miss : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self row top cx -> fk_eval_miss m self row top cx
-
-// u32 row_tag(u32 row)  (fast_eval.cpp:923)
-let {pub} fast_eval_row_tag : mut ram -> u32 -> u32 :=
-  | m row -> row_get_w m row & 15
 
 // the switch of eval_miss (fast_eval.cpp:929)
 let fk_eval_miss_switch : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=

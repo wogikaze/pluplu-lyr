@@ -3,13 +3,14 @@
 let env.package.base.(hash2_v, hash_bytes_t)
 let env.package.const_store_h.(f_ready, nk_str, sup_bits, t_app, t_bvar, t_const, t_lam, t_pi, t_proj)
 let env.package.globals.(gv_g_general_only, gv_no_levels)
-let env.package.machine.(ctz32, ctz64, escape, ldb, no_memory, ram, take_near)
+let env.package.machine.(ctz32, ctz64, escape, ldb, no_memory, node_slab_mk, node_slab_sh, node_slab_sz, ram, take_near)
 let env.core.arith.(div)
 let env.core.array.(array, slice, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mem, mut, ref)
 let env.core.num.(u8, u32, u64)
+let env.core.option.(none, some)
 let env.core.text.(bytes)
 let env.core.result.(err, ok)
 let env.core.simd.(simd)
@@ -843,11 +844,6 @@ let append_u8_vec : mut (vec u8) -> ref (vec u8) -> u32 -> () / alloc, state, fa
     | _ when n ≤ vec.len src -> (match vec.append src[0..n] dst with | ok _ -> () | err _ -> fail no_memory)
     | _ -> ()
 
-let append_u32_vec : mut (vec u32) -> ref (vec u32) -> u32 -> () / alloc, state, fail escape :=
-  | dst src n -> match true with
-    | _ when n ≤ vec.len src -> (match vec.append src[0..n] dst with | ok _ -> () | err _ -> fail no_memory)
-    | _ -> ()
-
 let pad64_loop : mut (vec u8) -> u32 -> () / alloc, state, diverge, fail escape :=
   | dst 0 -> ()
   | dst n -> match vec.push 0 dst with | ok _ -> pad64_loop dst (n - 1) | err _ -> fail no_memory
@@ -855,24 +851,152 @@ let pad64_loop : mut (vec u8) -> u32 -> () / alloc, state, diverge, fail escape 
 let max_u32 : u32 -> u32 -> u32 :=
   | a b -> match a < b with | true -> b | false -> a
 
+let min_u32 : u32 -> u32 -> u32 :=
+  | a b -> match a < b with | true -> a | false -> b
+
 let split_at : bytes -> u32 -> u32 -> u32 -> u32 / diverge :=
   | t bs sz k -> find_nl t (bs + u32 (div (u64 (sz - bs) * u64 k) 8 & 0xffffffff)) sz
 
 let push_par_out : par_slice_out -> mut (vec par_slice_out) -> () / alloc, state :=
   | x outs -> match vec.push x outs with | ok _ -> () | err _ -> ()
 
-let append_nodes_one : mut (vec u32) -> ref par_slice_out -> () / alloc, state, diverge, fail escape :=
-  | dst out -> match 0 < out.count with
-    | false -> ()
+let append_u32_range : mut (vec u32) -> ref (vec u32) -> u32 -> u32 -> bool / alloc, state :=
+  | dst src lo hi when (lo < hi) ∧ (hi ≤ vec.len src) -> (match vec.append src[lo..hi] dst with | ok _ -> true | err _ -> false)
+  | _ _ _ _ -> true
+
+let append_slab_chunk : mut (vec u32) -> ref par_slice_out -> u32 -> u32 -> bool / alloc, state, diverge :=
+  | dst out lo_ie hi_ie -> match (0 < out.count) ∧ (out.base_ie < hi_ie) ∧ (lo_ie < out.end_ie) with
+    | false -> true
     | true -> (
-      (match pad_zeros_u32 dst (out.base_ie * 6) with | true -> () | false -> fail no_memory);
-      append_u32_vec dst (ref out.nodes) (vec.len out.nodes)
+      let c_lo := max_u32 lo_ie out.base_ie;
+      let c_hi := min_u32 hi_ie out.end_ie;
+      match pad_zeros_u32 dst ((c_lo - lo_ie) * 6) with
+        | false -> false
+        | true -> (
+          let src_lo := (c_lo - out.base_ie) * 6;
+          let src_hi := min_u32 ((c_hi - out.base_ie) * 6) (vec.len out.nodes);
+          append_u32_range dst (ref out.nodes) src_lo src_hi
+        )
     )
 
-let append_all_nodes : mut (vec u32) -> ref (vec par_slice_out) -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | dst outs i n -> match true with
-    | _ when (i < n) ∧ (i < vec.len outs) -> (append_nodes_one dst outs[i]; append_all_nodes dst outs (i + 1) n)
-    | _ -> ()
+let fill_slab_from_outs : mut (vec u32) -> ref (vec par_slice_out) -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge :=
+  | dst outs i n lo_ie hi_ie -> match true with
+    | _ when (i < n) ∧ (i < vec.len outs) -> (
+      match append_slab_chunk dst outs[i] lo_ie hi_ie with
+        | false -> false
+        | true -> fill_slab_from_outs dst outs (i + 1) n lo_ie hi_ie
+    )
+    | _ -> true
+
+let build_one_slab : ref (vec par_slice_out) -> u32 -> u32 -> (vec u32, bool) / alloc, state, diverge :=
+  | outs s end_ie -> (
+    let lo_ie := s << node_slab_sh;
+    let rem := end_ie - lo_ie;
+    let cnt := match node_slab_sz < rem with | true -> node_slab_sz | false -> rem;
+    let hi_ie := lo_ie + cnt;
+    let want := cnt * 6;
+    let sl : vec u32 := mut (vec.empty ());
+    let ok1 := match reserve want sl with
+      | err _ -> false
+      | ok _ -> match fill_slab_from_outs sl outs 0 (vec.len outs) lo_ie hi_ie with
+        | false -> false
+        | true -> pad_zeros_u32 sl want;
+    (sl, ok1)
+  )
+
+let last_slab_8 : u32 -> u32 -> u32 / diverge :=
+  | s nslabs -> match (s + 8) < nslabs with | true -> last_slab_8 (s + 8) nslabs | false -> s
+
+let build_slabs_rev : ref (vec par_slice_out) -> u32 -> u32 -> u32 -> mut (vec (vec u32)) -> bool / alloc, state, diverge :=
+  | outs tid s end_ie dst -> (
+    let (sl, ok1) := build_one_slab outs s end_ie;
+    match ok1 with
+      | false -> false
+      | true -> match vec.push sl dst with
+        | err _ -> false
+        | ok _ -> match tid < s with
+          | true -> build_slabs_rev outs tid (s - 8) end_ie dst
+          | false -> true
+  )
+
+let build_slabs_worker : ref (vec par_slice_out) -> u32 -> u32 -> u32 -> (vec (vec u32), bool) / alloc, state, diverge :=
+  | outs tid nslabs end_ie -> (
+    let slabs : vec (vec u32) := mut (vec.empty ());
+    let ok1 := match tid < nslabs with
+      | false -> true
+      | true -> build_slabs_rev outs tid (last_slab_8 tid nslabs) end_ie slabs;
+    (slabs, ok1)
+  )
+
+let merge_node_one : mut (vec (vec u32)) -> mut (vec (vec u32)) -> () / alloc, state, fail escape :=
+  | src dst -> match vec.pop src with
+    | none -> ()
+    | some s -> match vec.push s dst with | ok _ -> () | err _ -> fail no_memory
+
+let merge_nodes_8 :
+  mut (vec (vec u32)) -> mut (vec (vec u32)) -> mut (vec (vec u32)) -> mut (vec (vec u32)) ->
+  mut (vec (vec u32)) -> mut (vec (vec u32)) -> mut (vec (vec u32)) -> mut (vec (vec u32)) ->
+  mut (vec (vec u32)) -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | s0 s1 s2 s3 s4 s5 s6 s7 dst r nslabs -> match (r * 8) < nslabs with
+    | false -> ()
+    | true -> (
+      merge_node_one s0 dst; merge_node_one s1 dst; merge_node_one s2 dst; merge_node_one s3 dst;
+      merge_node_one s4 dst; merge_node_one s5 dst; merge_node_one s6 dst; merge_node_one s7 dst;
+      merge_nodes_8 s0 s1 s2 s3 s4 s5 s6 s7 dst (r + 1) nslabs
+    )
+
+let build_all_nodes_par : mut (vec (vec u32)) -> ref (vec par_slice_out) -> u32 -> () / alloc, async, state, sync, diverge, fail escape :=
+  | dst outs end_ie -> (
+    let nslabs := (end_ie + node_slab_mk) >> node_slab_sh;
+    (match reserve nslabs dst with | ok _ -> () | err _ -> fail no_memory);
+    let ((s0, ok0), (s1, ok1), (s2, ok2), (s3, ok3), (s4, ok4), (s5, ok5), (s6, ok6), (s7, ok7)) := with scope 8
+      let w0 := spawn (future (build_slabs_worker outs 0 nslabs end_ie))
+      let w1 := spawn (future (build_slabs_worker outs 1 nslabs end_ie))
+      let w2 := spawn (future (build_slabs_worker outs 2 nslabs end_ie))
+      let w3 := spawn (future (build_slabs_worker outs 3 nslabs end_ie))
+      let w4 := spawn (future (build_slabs_worker outs 4 nslabs end_ie))
+      let w5 := spawn (future (build_slabs_worker outs 5 nslabs end_ie))
+      let w6 := spawn (future (build_slabs_worker outs 6 nslabs end_ie))
+      let w7 := spawn (future (build_slabs_worker outs 7 nslabs end_ie))
+      (w0.await, w1.await, w2.await, w3.await, w4.await, w5.await, w6.await, w7.await);
+    (match ok0 ∧ ok1 ∧ ok2 ∧ ok3 ∧ ok4 ∧ ok5 ∧ ok6 ∧ ok7 with | true -> () | false -> fail no_memory);
+    let m0 := mut s0; let m1 := mut s1; let m2 := mut s2; let m3 := mut s3;
+    let m4 := mut s4; let m5 := mut s5; let m6 := mut s6; let m7 := mut s7;
+    merge_nodes_8 m0 m1 m2 m3 m4 m5 m6 m7 dst 0 nslabs
+  )
+
+let drop_out_one : par_slice_out -> u32 := | _ -> 0
+
+let drop_pouts_par : mut (vec par_slice_out) -> () / alloc, async, state, sync :=
+  | pouts -> match vec.pop pouts with
+    | none -> ()
+    | some o7 -> match vec.pop pouts with
+      | none -> ()
+      | some o6 -> match vec.pop pouts with
+        | none -> ()
+        | some o5 -> match vec.pop pouts with
+          | none -> ()
+          | some o4 -> match vec.pop pouts with
+            | none -> ()
+            | some o3 -> match vec.pop pouts with
+              | none -> ()
+              | some o2 -> match vec.pop pouts with
+                | none -> ()
+                | some o1 -> match vec.pop pouts with
+                  | none -> ()
+                  | some o0 -> (
+                    let _ := with scope 8
+                      let d0 := spawn (future (drop_out_one o0))
+                      let d1 := spawn (future (drop_out_one o1))
+                      let d2 := spawn (future (drop_out_one o2))
+                      let d3 := spawn (future (drop_out_one o3))
+                      let d4 := spawn (future (drop_out_one o4))
+                      let d5 := spawn (future (drop_out_one o5))
+                      let d6 := spawn (future (drop_out_one o6))
+                      let d7 := spawn (future (drop_out_one o7))
+                      (d0.await + d1.await + d2.await + d3.await + d4.await + d5.await + d6.await + d7.await);
+                    ()
+                  )
 
 let append_all_rest : mut (vec u8) -> ref (vec par_slice_out) -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | dst outs i n -> match true with
@@ -932,7 +1056,7 @@ let sum_in : ref (vec par_slice_out) -> u32 -> u32 -> u32 -> u32 -> (u32, u32) /
     | _ when (i < n) ∧ (i < vec.len outs) -> sum_in outs (i + 1) n (ml + vec.len outs[i].in_meta) (wl + vec.len outs[i].in_words)
     | _ -> (ml, wl)
 
-let par_read_end_bytes : mut ram -> bytes -> u32 -> ref (vec par_slice_out) -> () / alloc, state, diverge, fail escape :=
+let par_read_end_bytes : mut ram -> bytes -> u32 -> ref (vec par_slice_out) -> () / alloc, async, state, sync, diverge, fail escape :=
   | m data bs outs -> (
     let sz := slice.len data;
     m.file_len := u64 sz;
@@ -949,10 +1073,7 @@ let par_read_end_bytes : mut ram -> bytes -> u32 -> ref (vec par_slice_out) -> (
       | true -> (
         (match 0 < total_cnt with
           | false -> ()
-          | true -> (
-            (match reserve (end_ie * 6) m.nodes with | ok _ -> () | err _ -> fail no_memory);
-            append_all_nodes m.nodes outs 0 nouts
-          ));
+          | true -> build_all_nodes_par m.nodes outs end_ie);
         (match reserve (bs + rlen + 64) m.t with | ok _ -> () | err _ -> fail no_memory);
         append_bytes_slice m.t data bs;
         append_all_rest m.t outs 0 nouts;
@@ -1015,7 +1136,8 @@ let {pub} par_read_bytes : mut ram -> bytes -> u32 -> () / alloc, async, state, 
               push_par_out w5.await pouts
               push_par_out w6.await pouts
               push_par_out w7.await pouts;
-            par_read_end_bytes m data bs (ref pouts)
+            par_read_end_bytes m data bs (ref pouts);
+            drop_pouts_par pouts
           )
       )
   )

@@ -19,14 +19,14 @@ let env.package.lay_wk_h.(
   wellknown_string, wellknown_string_oflist, wellknown_uint8, wellknown_uint8_ofnat,
 )
 let env.package.machine.(
-  decline, div64, escape, i32_of_u32, ld32, ld64, ld8, ldb, memcmp, memset, no_memory, ram, st32, st64, st8,
+  decline, div64, escape, i32_of_u32, ld32, ld64, ld8, ldb, memcmp, memset, no_memory, ram, ro_node_wabc, st32, st64, st8,
   stack_alloc, stack_release, stack_top, xfree, xmalloc,
 )
 let env.package.store_h.(store_decl_at)
 let env.core.array.(array, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
-let env.core.mem.(alloc, mut)
+let env.core.mem.(alloc, mut, ref)
 let env.core.num.(i32, u8, u32, u64)
 let env.core.result.(err, ok)
 let env.std.(vec)
@@ -789,11 +789,7 @@ let ndg_consts_work : mut ram -> mut ndepgraph -> u32 -> bool -> () / alloc, sta
         (match ndg_seen_mark g e with
           | true -> ()
           | false -> (
-            let ni := e << 1;
-            let (w, a, b, c) := match true with
-              | _ when (ni < 0xfffffffd) ∧ (ni + 3 < vec.len m.nodes) ->
-                (m.nodes[ni], m.nodes[ni + 1], m.nodes[ni + 2], m.nodes[ni + 3])
-              | _ -> (0, 0, 0, 0);
+            let (w, a, b, c) := ro_node_wabc (ref m) (e << 1);
             match w & 15 with
               | 2 -> ndg_edge m g a from block
               | 8 -> (let nat := g.wk_nat; ndg_edge m g nat from block)

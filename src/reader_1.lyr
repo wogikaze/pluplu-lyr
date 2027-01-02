@@ -67,8 +67,8 @@ let env.package.lay_store_h.(
 )
 let env.package.machine.(
   bug, ctz32, ctz64, decline, escape, file_copy_into, file_ld8, file_size, i32_of_u32, i64_of_u64, ld32, ld64,
-  ld64x2, ld8, ldb, lit, memchr, memcmp, memcpy, memset, name_idx_free, no_memory, parse_error, ram, st32, st64, st8, stack_alloc,
-  stack_release, stack_top, stb, strlen, u32_of_i32, unknown,
+  ld64x2, ld8, ldb, lit, memchr, memcmp, memcpy, memset, name_idx_free, no_memory, node_slab_idx, node_slab_u32,
+  parse_error, ram, st32, st64, st8, stack_alloc, stack_release, stack_top, stb, strlen, u32_of_i32, unknown,
 )
 let env.package.reader_2.(settle_row, worker_emit_single, worker_ind_rec)
 let env.package.reader_3.(worker_claim)
@@ -423,8 +423,7 @@ let {pub} mask_of_2 : mut ram -> u32 -> u32 -> u64 / alloc, state, diverge, fail
     u64 (sup & (sup_ovf - 1)) | (u64 hi << 22)
   )
 
-let {pub} mark_bits : u32 := 6
-let {pub} link_middle : u32 := 0x2000000    // MIDDLE = 1u << (31 - MARK_BITS)
+let {pub} link_middle : u32 := 0x2000000
 
 // u32 newest(u32 a, u32 b)  (reader.cpp:416)
 let {pub} newest_u32 : u32 -> u32 -> u32 :=
@@ -435,31 +434,39 @@ let {pub} newest_u32 : u32 -> u32 -> u32 :=
 let {pub} newest : mut ram -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | _ a b -> newest_u32 a b
 
-// Direct native m.nodes helpers (avoiding cross-module store_h calls in finish_k/copy_in)
-let rn_get : ref (vec u32) -> u32 -> u32 -> u32 :=
-  | nodes row off -> (
-    let i := (row << 1) + off;
-    match true with
-      | _ when i < vec.len nodes -> nodes[i]
-      | _ -> 0
+// Direct native m.nodes helpers (slabbed vec (vec u32), 1572864 u32s per slab)
+let rn_get : ref (vec (vec u32)) -> u32 -> u32 -> u32 :=
+  | slabs row off -> (
+    let base := row << 1;
+    let s := node_slab_idx base;
+    let o := base - s * node_slab_u32 + off;
+    match s < vec.len slabs with
+      | true -> (let sl := ref slabs[s]; match o < vec.len sl with | true -> sl[o] | false -> 0)
+      | false -> 0
   )
 
-let rn_set : mut (vec u32) -> u32 -> u32 -> u32 -> () / state :=
-  | nodes row off v -> (
-    let i := (row << 1) + off;
-    match true with
-      | _ when i < vec.len nodes -> (nodes[i] := v;)
-      | _ -> ()
+let rn_set_sl : mut (vec u32) -> u32 -> u32 -> () / state :=
+  | sl o v when o < vec.len sl -> (sl[o] := v;)
+  | _ _ _ -> ()
+
+let rn_set : mut (vec (vec u32)) -> u32 -> u32 -> u32 -> () / state :=
+  | slabs row off v -> (
+    let base := row << 1;
+    let s := node_slab_idx base;
+    let o := base - s * node_slab_u32 + off;
+    match s < vec.len slabs with
+      | true -> rn_set_sl slabs[s] o v
+      | false -> ()
   )
 
-let rn_class : ref (vec u32) -> u32 -> u32 -> u32 :=
+let rn_class : ref (vec (vec u32)) -> u32 -> u32 -> u32 :=
   | nodes id w -> match w & 15 with
     | 0 -> 0xffffffff
     | _ -> match w & f_copy with
       | 0 -> id
       | _ -> rn_get nodes id 5
 
-let rn_mask : ref (vec u32) -> u32 -> u32 -> u64 :=
+let rn_mask : ref (vec (vec u32)) -> u32 -> u32 -> u64 :=
   | nodes id w -> (
     let low := u64 ((w >> 9) & (sup_ovf - 1));
     match w < 0x80000000 with
@@ -532,67 +539,78 @@ let same_order_reg : u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> bool / diverge :=
     | 0 -> true
     | _ -> same_order_reg_loop (px | py | pz) (qx | qy | qz) px py pz qx qy qz
 
+let same_row_reg_let :
+  ref (vec (vec u32)) -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> u64 -> bool / diverge :=
+  | nodes c cc inner px py pz ox oy -> (
+    let cw := rn_get nodes c 0;
+    match decide_bool (rn_class nodes c cw = cc) with
+      | false -> false
+      | true -> (
+        let oz := rn_mask nodes c cw;
+        match decide_bool ((oz & 1) = u64 inner) with
+          | false -> false
+          | true -> same_order_reg px py pz ox oy (oz >> 1)
+      )
+  )
+
 let same_row_reg :
-  ref (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> bool / diverge :=
+  ref (vec (vec u32)) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> bool / diverge :=
   | nodes tag q ca cb cc inner px py pz -> (
     let i := q << 1;
-    match true with
-      | _ when (i < 0xfffffffd) ∧ (i + 3 < vec.len nodes) -> (
-        let rw := nodes[i];
-        match decide_bool ((rw & 15) = tag) with
-          | false -> false
-          | true -> (
-            let a := nodes[i + 1];
-            let b := nodes[i + 2];
-            let c := nodes[i + 3];
-            match tag with
-              | 7 -> (                                                  // T_PROJ
-                match true with
-                  | _ when (a = ca) ∧ (b = cb) -> (
-                    let cw := rn_get nodes c 0;
-                    decide_bool (rn_class nodes c cw = cc)
+    let s := node_slab_idx i;
+    let o := i - s * node_slab_u32;
+    match s < vec.len nodes with
+      | false -> false
+      | true -> (
+        let sl := ref nodes[s];
+        match true with
+          | _ when (o < 0xfffffffd) ∧ (o + 3 < vec.len sl) -> (
+            let rw := sl[o];
+            match decide_bool ((rw & 15) = tag) with
+              | false -> false
+              | true -> (
+                let a := sl[o + 1];
+                let b := sl[o + 2];
+                let c := sl[o + 3];
+                match tag with
+                  | 7 -> (
+                    match true with
+                      | _ when (a = ca) ∧ (b = cb) -> (
+                        let cw := rn_get nodes c 0;
+                        decide_bool (rn_class nodes c cw = cc)
+                      )
+                      | _ -> false
                   )
-                  | _ -> false
-              )
-              | _ -> (
-                let aw := rn_get nodes a 0;
-                match decide_bool (rn_class nodes a aw = ca) with
-                  | false -> false
-                  | true -> match tag with
-                    | 11 -> true                                        // T_MDATA
-                    | _ -> (
-                      let bw := rn_get nodes b 0;
-                      match decide_bool (rn_class nodes b bw = cb) with
-                        | false -> false
-                        | true -> (
-                          let ox := rn_mask nodes a aw;
-                          let oy := rn_mask nodes b bw;
-                          match tag with
-                            | 3 -> same_order_reg px py 0 ox oy 0       // T_APP
-                            | 4 -> (match decide_bool ((oy & 1) = u64 inner) with
-                              | false -> false
-                              | true -> same_order_reg px py 0 ox (oy >> 1) 0)
-                            | 5 -> (match decide_bool ((oy & 1) = u64 inner) with
-                              | false -> false
-                              | true -> same_order_reg px py 0 ox (oy >> 1) 0)
-                            | 6 -> (                                    // T_LET
-                              let cw := rn_get nodes c 0;
-                              match decide_bool (rn_class nodes c cw = cc) with
-                                | false -> false
-                                | true -> (
-                                  let oz := rn_mask nodes c cw;
-                                  match decide_bool ((oz & 1) = u64 inner) with
-                                    | false -> false
-                                    | true -> same_order_reg px py pz ox oy (oz >> 1)
-                                )
+                  | _ -> (
+                    let aw := rn_get nodes a 0;
+                    match decide_bool (rn_class nodes a aw = ca) with
+                      | false -> false
+                      | true -> match tag with
+                        | 11 -> true
+                        | _ -> (
+                          let bw := rn_get nodes b 0;
+                          match decide_bool (rn_class nodes b bw = cb) with
+                            | false -> false
+                            | true -> (
+                              let ox := rn_mask nodes a aw;
+                              let oy := rn_mask nodes b bw;
+                              match tag with
+                                | 3 -> same_order_reg px py 0 ox oy 0
+                                | 4 -> (match decide_bool ((oy & 1) = u64 inner) with
+                                  | false -> false
+                                  | true -> same_order_reg px py 0 ox (oy >> 1) 0)
+                                | 5 -> (match decide_bool ((oy & 1) = u64 inner) with
+                                  | false -> false
+                                  | true -> same_order_reg px py 0 ox (oy >> 1) 0)
+                                | 6 -> same_row_reg_let nodes c cc inner px py pz ox oy
+                                | _ -> same_order_reg px py pz ox oy 0
                             )
-                            | _ -> same_order_reg px py pz ox oy 0
                         )
-                    )
+                  )
               )
           )
+          | _ -> false
       )
-      | _ -> false
   )
 
 let {pub} copy_table_hash_reg : u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 :=
@@ -612,7 +630,7 @@ let {pub} copy_table_hash_reg : u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 ->
   )
 
 let copy_table_probe_reg :
-  mut (vec u64) -> ref (vec u32) -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 / state, diverge :=
+  mut (vec u64) -> ref (vec (vec u32)) -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 / state, diverge :=
   | tab ns mask h id tag ca cb cc inner px py pz i0 k -> match k < copytable_near + copytable_far with
     | false -> id
     | true -> (
@@ -1321,208 +1339,49 @@ let {pub} reader_init : mut ram -> () / alloc, state, diverge, fail escape :=
     reader_init_names_4 m
   )
 
-// Direct slice-based fast path for finish_k / worker_finish_rows (issue #45).
-// Returns 0 = not same, 1 = same, 2 = needs ram fallback.
-let same_in_slice : slice u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / diverge :=
-  | nodes tag q ca cb x y -> (
-    let i := q << 1;
-    match true with
-      | _ when (i < 0xfffffffa) ∧ (i + 5 < slice.len nodes) -> (
-        let rw := nodes[i];
-        match decide_bool ((rw & 15) = tag) with
-          | false -> 0
-          | true -> (
-            let a := nodes[i + 1];
-            let ia := a << 1;
-            let (v, ka) := match true with
-              | _ when (ia < 0xfffffffa) ∧ (ia + 5 < slice.len nodes) -> (
-                let w0 := nodes[ia];
-                let c0 := match w0 & 15 with
-                  | 0 -> 0xffffffff
-                  | _ -> match w0 & f_copy with | 0 -> a | _ -> nodes[ia + 5];
-                (w0, c0)
-              )
-              | _ -> (0, 0);
-            let b := nodes[i + 2];
-            let ib := b << 1;
-            let (w, kb) := match true with
-              | _ when (ib < 0xfffffffa) ∧ (ib + 5 < slice.len nodes) -> (
-                let w1 := nodes[ib];
-                let c1 := match w1 & 15 with
-                  | 0 -> 0xffffffff
-                  | _ -> match w1 & f_copy with | 0 -> b | _ -> nodes[ib + 5];
-                (w1, c1)
-              )
-              | _ -> (0, 0);
-            match (ka ^ ca) | (kb ^ cb) with
-              | 0 -> (match (v | w) < 0x80000000 with
-                | false -> 2
-                | true -> (
-                  let p := v >> 9;
-                  let o := w >> 9;
-                  let same := match tag with
-                    | 3 -> same_order_2 x y p o
-                    | _ -> match (y ^ o) & 1 with
-                      | 0 -> same_order_2 x (y >> 1) p (o >> 1)
-                      | _ -> false;
-                  match same with | true -> 1 | false -> 0
-                ))
-              | _ -> 0
-          )
-      )
-      | _ -> 0
-  )
-
-let finish_slice_link : mut (slice u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
-  | nodes id kind a b v w word -> (
-    let i0 := id << 1;
-    match true with
-      | _ when (i0 < 0xfffffffa) ∧ (i0 + 5 < slice.len nodes) -> (
-        let ia := (a << 1) + 5;
-        let ca := match v & 15 with
-          | 0 -> 0xffffffff
-          | _ -> match v & f_copy with
-            | 0 -> a
-            | _ when ia < slice.len nodes -> nodes[ia]
-            | _ -> 0;
-        let ib := (b << 1) + 5;
-        let cb := match w & 15 with
-          | 0 -> 0xffffffff
-          | _ -> match w & f_copy with
-            | 0 -> b
-            | _ when ib < slice.len nodes -> nodes[ib]
-            | _ -> 0;
-        let hang := newest_u32 ca cb;
-        match decide_bool (hang = none_) with
-          | true -> 2
-          | false -> (
-            let x := v >> 9;
-            let y := w >> 9;
-            let inner := match kind with | 3 -> u32 0 | _ -> (y & 1);
-            let py := match kind with | 3 -> u64 y | _ -> u64 (y >> 1);
-            let mine := ((id - hang + link_middle) << 6) | parts_mark_pure kind ca cb 0 inner (u64 x) py;
-            let hi := (hang << 1) + 5;
-            let act := match true with
-              | _ when hi < slice.len nodes -> (
-                let q := nodes[hi];
-                match q with
-                  | 0 when (id - hang + link_middle - 1) < 0x3FFFFFF -> (nodes[hi] := mine; id)
-                  | 0 -> none_
-                  | _ when ((q ^ mine) & 63) = 0 -> (
-                    let r := hang - link_middle + (q >> 6);
-                    match decide_bool (r = id) with
-                      | true -> id
-                      | false -> match same_in_slice nodes[0..slice.len nodes] kind r ca cb x y with
-                        | 1 -> r
-                        | _ -> none_
-                  )
-                  | _ -> none_
-              )
-              | _ -> none_;
-            match true with
-              | _ when act = none_ -> 2
-              | _ when act = id -> (nodes[i0] := word; 1)
-              | _ -> (nodes[i0 + 5] := act; nodes[i0] := word | f_copy; 1)
-          )
-      )
-      | _ -> 2
-  )
-
-// Pure slice-based finish for one row: returns 0 = not ready, 1 = finished, 2 = needs ram fallback.
-let finish_slice_one : mut (slice u32) -> u32 -> u32 / state, diverge :=
-  | nodes id -> (
-    let i0 := id << 1;
-    match true with
-      | _ when (i0 < 0xfffffffa) ∧ (i0 + 5 < slice.len nodes) -> (
-        let kind := nodes[i0];
-        match kind & f_ready with
-          | 0 -> (
-            let a := nodes[i0 + 1];
-            let b := nodes[i0 + 2];
-            match (kind - t_app) ≤ (t_pi - t_app) with
-              | false -> (match kind with
-                | 0 when a < sup_bits -> (nodes[i0] := ((u32 1 << ((9 + a) & 31)) | f_ready); 1)
-                | 1 when a = 0 -> (nodes[i0] := (kind | f_ready); 1)
-                | 2 when (b = u32 (gv_no_levels & 0xffffffff)) ∧ (nodes[i0 + 3] = u32 (gv_no_levels >> 32)) -> (nodes[i0] := (kind | f_ready); 1)
-                | _ -> 2)
-              | true -> (
-                let ia := a << 1;
-                let ib := b << 1;
-                match true with
-                  | _ when (ia < slice.len nodes) ∧ (ib < slice.len nodes) -> (
-                    let v := nodes[ia];
-                    let w := nodes[ib];
-                    match v & w & f_ready with
-                      | 0 -> 0
-                      | _ -> match (v | w) < 0x80000000 with
-                        | false -> 2
-                        | true -> (
-                          let x := v >> 9;
-                          let y := w >> 9;
-                          let reads := match kind with | 3 -> (x | y) | _ -> (x | (y >> 1));
-                          let word := ((v | w) & f_lparam) | (reads << 9) | kind | f_ready;
-                          match reads with
-                            | 0 -> (nodes[i0] := word; 1)
-                            | _ -> finish_slice_link nodes id kind a b v w word
-                        )
-                  )
-                  | _ -> 0
-              )
-          )
-          | _ -> 1
-      )
-      | _ -> 2
-  )
-
-let worker_finish_rows_slice : mut (slice u32) -> u32 -> u32 -> (u32, u32) / state, diverge :=
-  | nodes row_ limit -> match row_ < limit with
-    | false -> (limit, 1)
-    | true -> (
-      let st := finish_slice_one nodes row_;
-      match st with
-        | 1 -> worker_finish_rows_slice nodes (row_ + 3) limit
-        | _ -> (row_, st)
-    )
-
-let worker_finish_rows_vec : mut (vec u32) -> u32 -> u32 -> (u32, u32) / state, diverge :=
-  | nodes row_ limit -> worker_finish_rows_slice nodes[0..vec.len nodes] row_ limit
-
 // Direct native m.nodes fast path for finish_k / copy_in (issue #45)
-let same_in_fast : ref (vec u32) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / diverge :=
+let same_in_fast : ref (vec (vec u32)) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / diverge :=
   | nodes tag q ca cb x y -> (
     let i := q << 1;
-    match true with
-      | _ when (i < 0xfffffffe) ∧ (i + 2 < vec.len nodes) -> (
-        let rw := nodes[i];
-        match decide_bool ((rw & 15) = tag) with
-          | false -> false
-          | true -> (
-            let a := nodes[i + 1];
-            let b := nodes[i + 2];
-            let v := rn_get nodes a 0;
-            let w := rn_get nodes b 0;
-            let ka := rn_class nodes a v;
-            let kb := rn_class nodes b w;
-            match (ka ^ ca) | (kb ^ cb) with
-              | 0 -> (match (v | w) < 0x80000000 with
-                | false -> (
-                  let inner := match tag with | 3 -> u32 0 | _ -> (y & 1);
-                  let py := match tag with | 3 -> u64 y | _ -> u64 (y >> 1);
-                  same_row_reg nodes tag q ca cb 0 inner (u64 x) py 0
-                )
-                | true -> (
-                  let p := v >> 9;
-                  let o := w >> 9;
-                  match tag with
-                    | 3 -> same_order_2 x y p o
-                    | _ -> match (y ^ o) & 1 with
-                      | 0 -> same_order_2 x (y >> 1) p (o >> 1)
-                      | _ -> false
-                ))
-              | _ -> false
+    let s := node_slab_idx i;
+    let o := i - s * node_slab_u32;
+    match s < vec.len nodes with
+      | false -> false
+      | true -> (
+        let sl := ref nodes[s];
+        match true with
+          | _ when (o < 0xfffffffe) ∧ (o + 2 < vec.len sl) -> (
+            let rw := sl[o];
+            match decide_bool ((rw & 15) = tag) with
+              | false -> false
+              | true -> (
+                let a := sl[o + 1];
+                let b := sl[o + 2];
+                let v := rn_get nodes a 0;
+                let w := rn_get nodes b 0;
+                let ka := rn_class nodes a v;
+                let kb := rn_class nodes b w;
+                match (ka ^ ca) | (kb ^ cb) with
+                  | 0 -> (match (v | w) < 0x80000000 with
+                    | false -> (
+                      let inner := match tag with | 3 -> u32 0 | _ -> (y & 1);
+                      let py := match tag with | 3 -> u64 y | _ -> u64 (y >> 1);
+                      same_row_reg nodes tag q ca cb 0 inner (u64 x) py 0
+                    )
+                    | true -> (
+                      let p := v >> 9;
+                      let ov := w >> 9;
+                      match tag with
+                        | 3 -> same_order_2 x y p ov
+                        | _ -> match (y ^ ov) & 1 with
+                          | 0 -> same_order_2 x (y >> 1) p (ov >> 1)
+                          | _ -> false
+                    ))
+                  | _ -> false
+              )
           )
+          | _ -> false
       )
-      | _ -> false
   )
 
 let copy_in_fast_link : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
@@ -1577,74 +1436,67 @@ let copy_in_fast : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / al
 // Fast finish for a single row with late == false (the 99.99% worker_finish_rows path)
 let {pub} finish_fast_one : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m id -> (
-    let i0 := id << 1;
-    match true with
-      | _ when (i0 < 0xfffffffd) ∧ (i0 + 3 < vec.len m.nodes) -> (
-        let kind := m.nodes[i0];
-        let a := m.nodes[i0 + 1];
-        let b := m.nodes[i0 + 2];
-        match (kind - t_app) ≤ (t_pi - t_app) with
-          | true -> (
-            let v := rn_get m.nodes a 0;
-            let w := rn_get m.nodes b 0;
-            match v & w & f_ready with
-              | 0 -> false
-              | _ -> match (v | w) < 0x80000000 with
-                | false -> (
-                  let c := rn_get m.nodes id 3;
-                  finish_other_k m false id kind a b c
-                )
-                | true -> (
-                  let x := v >> 9;
-                  let y := w >> 9;
-                  let reads := match kind with
-                    | 3 -> (x | y)
-                    | _ -> (x | (y >> 1));
-                  let word := ((v | w) & f_lparam) | (reads << 9) | kind | f_ready;
-                  match reads with
-                    | 0 -> (
-                      rn_set m.nodes id 0 word;
-                      true
-                    )
-                    | _ -> (
-                      let ca := rn_class m.nodes a v;
-                      let cb := rn_class m.nodes b w;
-                      let r := copy_in_fast m kind id ca cb x y;
-                      match decide_bool (r = id) with
-                        | true -> (
-                          rn_set m.nodes id 0 word;
-                          true
-                        )
-                        | false -> (
-                          rn_set m.nodes id 5 r;
-                          rn_set m.nodes id 0 (word | f_copy);
-                          true
-                        )
-                    )
-                )
-          )
-          | false -> match kind with
-            | 0 -> (                                                    // T_BVAR
-              match a < sup_bits with
-                | true -> (
-                  rn_set m.nodes id 0 ((u32 1 << ((9 + a) & 31)) | f_ready);
-                  true
-                )
-                | false -> (
-                  let hi := match a < sup_known with
-                    | true -> (u32 1 << ((a - sup_bits) & 31))
-                    | false -> hi_more;
-                  rn_set m.nodes id 4 hi;
-                  rn_set m.nodes id 0 (0x80000000 | f_ready);
-                  true
-                )
-            )
-            | _ -> (
+    let (kind, a, b) := row_get_wab m id;
+    match (kind - t_app) ≤ (t_pi - t_app) with
+      | true -> (
+        let v := rn_get m.nodes a 0;
+        let w := rn_get m.nodes b 0;
+        match v & w & f_ready with
+          | 0 -> false
+          | _ -> match (v | w) < 0x80000000 with
+            | false -> (
               let c := rn_get m.nodes id 3;
               finish_other_k m false id kind a b c
             )
+            | true -> (
+              let x := v >> 9;
+              let y := w >> 9;
+              let reads := match kind with
+                | 3 -> (x | y)
+                | _ -> (x | (y >> 1));
+              let word := ((v | w) & f_lparam) | (reads << 9) | kind | f_ready;
+              match reads with
+                | 0 -> (
+                  rn_set m.nodes id 0 word;
+                  true
+                )
+                | _ -> (
+                  let ca := rn_class m.nodes a v;
+                  let cb := rn_class m.nodes b w;
+                  let r := copy_in_fast m kind id ca cb x y;
+                  match decide_bool (r = id) with
+                    | true -> (
+                      rn_set m.nodes id 0 word;
+                      true
+                    )
+                    | false -> (
+                      rn_set m.nodes id 5 r;
+                      rn_set m.nodes id 0 (word | f_copy);
+                      true
+                    )
+                )
+            )
       )
-      | _ -> finish_other_k m false id 0 0 0 0
+      | false -> match kind with
+        | 0 -> (                                                    // T_BVAR
+          match a < sup_bits with
+            | true -> (
+              rn_set m.nodes id 0 ((u32 1 << ((9 + a) & 31)) | f_ready);
+              true
+            )
+            | false -> (
+              let hi := match a < sup_known with
+                | true -> (u32 1 << ((a - sup_bits) & 31))
+                | false -> hi_more;
+              rn_set m.nodes id 4 hi;
+              rn_set m.nodes id 0 (0x80000000 | f_ready);
+              true
+            )
+        )
+        | _ -> (
+          let c := rn_get m.nodes id 3;
+          finish_other_k m false id kind a b c
+        )
   )
 
 // finish<LATE>(const Rows nodes, u32 id)  (reader.cpp:648), LATE as a value
@@ -2241,20 +2093,13 @@ let worker_finish_rows_from : mut ram -> u64 -> u32 -> u32 -> () / alloc, state,
   | m ck row_ limit -> match row_ < limit with
     | false -> ()
     | true -> (
-      let (stop_, st) := worker_finish_rows_vec m.nodes row_ limit;
-      match stop_ < limit with
-        | false -> ()
-        | true -> (
-          (match st with
-            | 0 -> vec_push32 m (ck + chunk_late) stop_
-            | _ -> (
-              let ready := finish_fast_one m stop_;
-              match ready with
-                | true -> ()
-                | false -> vec_push32 m (ck + chunk_late) stop_
-            ));
-          worker_finish_rows_from m ck (stop_ + 3) limit
-        )
+      let w0 := rn_get m.nodes row_ 0;
+      (match w0 & f_ready with
+        | 0 -> match finish_fast_one m row_ with
+          | true -> ()
+          | false -> vec_push32 m (ck + chunk_late) row_
+        | _ -> ());
+      worker_finish_rows_from m ck (row_ + 3) limit
     )
 
 // void Worker::finish_rows()  (reader.cpp:932)

@@ -1419,10 +1419,6 @@ let {pub} fk_cached_run_k :
       )
   )
 
-// V FK::cached_run<(FK::Kind)0>(u32 row, const V* top, u64 cx)  (fast.h:1001)
-let {pub} fk_cached_run : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx -> fk_cached_run_k m self value row top cx
-
 // Called once by main before anything else of fast.h is used: the constructors of its
 // global objects, and the first values of its variables that do not start as zero.
 // The variables (notes/pluplu/globals.txt):

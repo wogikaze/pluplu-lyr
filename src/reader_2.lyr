@@ -944,9 +944,6 @@ let {pub} eq_lit_k :
       )
   )
 
-let {pub} eq_lit : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m p -> eq_lit_k m p 687485 0 0 0 16777215 0 0 0 3
-
 let {pub} eight_digits : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | _ x -> (
     let one : u64 := 0x000000FF000000FF;

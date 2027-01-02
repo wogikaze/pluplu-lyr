@@ -8,7 +8,7 @@ let env.package.machine.(
   say, say_bytes, say_cstr, slice_node_wa, slice_node_wab, st16, st32, st64, st8, stack_alloc, stack_enter, stack_leave, stack_release,
   stack_top, stb, strlen, text_into, try_begin, try_end, xfree, xmalloc, xrealloc, xsize, zero_pages,
 )
-let env.core.array.(slice)
+let env.core.array.(slice, vec)
 let env.core.arith.(div)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, log, state)
@@ -311,15 +311,20 @@ let inner_passes : mut ram -> u64 -> () / log, alloc, state, diverge, fail escap
   )
 
 let push_node_u32 : mut ram -> u32 -> () / alloc, state, fail escape :=
-  | m v -> match vec.push v m.nodes with
-    | ok _ -> ()
-    | err _ -> fail (bug m "push nodes")
+  | m v -> (
+    (match vec.len m.nodes with
+      | 0 -> (match vec.push (vec.empty ()) m.nodes with | ok _ -> () | err _ -> fail (bug m "push slab"))
+      | _ -> ());
+    match 0 < vec.len m.nodes with
+      | true -> (match vec.push v m.nodes[0] with | ok _ -> () | err _ -> fail (bug m "push nodes"))
+      | false -> ()
+  )
 
 let ro_test_idx : u32 -> u32 :=
   | 0 -> 0 | 1 -> 1 | 2 -> 5 | 3 -> 6 | 4 -> 11 | 5 -> 12
   | 6 -> 16 | 7 -> 0x7fffffff | 8 -> 0xfffffffd | 9 -> 0xfffffffe | _ -> 0xffffffff
 
-let ro_check_one : ref ram -> ref (slice u32) -> u32 -> bool :=
+let ro_check_one : ref ram -> ref (slice (vec u32)) -> u32 -> bool :=
   | m ns i -> (
     let (wa0, wa1) := ro_node_wa m i;
     let (swa0, swa1) := slice_node_wa ns i;
@@ -328,7 +333,7 @@ let ro_check_one : ref ram -> ref (slice u32) -> u32 -> bool :=
     decide_bool ((wa0 = swa0) ∧ (wa1 = swa1) ∧ (wb0 = swb0) ∧ (wb1 = swb1) ∧ (wb2 = swb2))
   )
 
-let ro_check_loop : ref ram -> ref (slice u32) -> u32 -> bool / diverge :=
+let ro_check_loop : ref ram -> ref (slice (vec u32)) -> u32 -> bool / diverge :=
   | m ns k when k < 11 -> match ro_check_one m ns (ro_test_idx k) with
     | true -> ro_check_loop m ns (k + 1)
     | false -> false

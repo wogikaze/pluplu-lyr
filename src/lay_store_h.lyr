@@ -62,13 +62,10 @@ let {pub} task_large : u64 := 22    // u8, 1
 let {pub} task_begun : u64 := 23    // u8, 1
 let {pub} task_early : u64 := 24    // u8, 1
 
-// Rows  (store.h:186)
-let {pub} rows_sizeof : u64 := 8
-let {pub} rows_p : u64 := 0    // Row*, 8
+let {pub} rows_p : u64 := 0
 
 // Store  (store.h:199)
-let {pub} store_sizeof : u64 := 176
-let {pub} store_nodes : u64 := 0    // Rows, 8
+let {pub} store_nodes : u64 := 0
 let {pub} store_nnodes : u64 := 8    // u32, 4
 let {pub} store_node_cap : u64 := 12    // u32, 4
 let {pub} store_names : u64 := 16    // NameEnt*, 8
@@ -98,22 +95,18 @@ let {pub} store_file_size : u64 := 160    // u64, 8
 let {pub} store_nlines : u64 := 168    // u64, 8
 
 // Meanwhile  (store.h:242)
-let {pub} meanwhile_sizeof : u64 := 16
-let {pub} meanwhile_run : u64 := 0    // function*, 8
-let {pub} meanwhile_step : u64 := 8    // function*, 8
+let {pub} meanwhile_run : u64 := 0
+let {pub} meanwhile_step : u64 := 8
 
 // MemoryCounts  (store.h:254)
 let {pub} memorycounts_sizeof : u64 := 48
-let {pub} memorycounts_given : u64 := 0    // u64, 8
-let {pub} memorycounts_refused : u64 := 8    // u64, 8
-let {pub} memorycounts_searches : u64 := 16    // u64, 8
-let {pub} memorycounts_reclaims : u64 := 24    // u64, 8
-let {pub} memorycounts_user : u64 := 32    // double, 8
-let {pub} memorycounts_system : u64 := 40    // double, 8
+let {pub} memorycounts_given : u64 := 0
+let {pub} memorycounts_refused : u64 := 8
+let {pub} memorycounts_searches : u64 := 16
+let {pub} memorycounts_reclaims : u64 := 24
 
 // Times  (store.h:263)
-let {pub} times_sizeof : u64 := 216
-let {pub} times_bytes : u64 := 0    // u64, 8
+let {pub} times_bytes : u64 := 0
 let {pub} times_from_disk : u64 := 8    // bool, 1
 let {pub} times_last_chunk : u64 := 16    // double, 8
 let {pub} times_read : u64 := 24    // double, 8

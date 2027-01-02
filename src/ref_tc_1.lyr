@@ -1146,16 +1146,6 @@ let {pub} rk_check_next : mut ram -> u64 -> u32 -> u64 -> u32 -> u64 -> () / all
     st32 m (self + rk_nlparams) s_n
   )
 
-// E RK::check_ignore_undefined_universes(E e)  (ref_tc.cpp:425)
-let {pub} rk_check_ignore_undefined_universes : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self e -> (
-    let s_check := ldb m (self + rk_check_lparams);
-    stb m (self + rk_check_lparams) false;
-    let r := rk_infer_type_core m self e false;
-    stb m (self + rk_check_lparams) s_check;
-    r
-  )
-
 // bool RK::is_prop(E e)  (ref_tc.cpp:433)
 let {pub} rk_is_prop : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self e -> (

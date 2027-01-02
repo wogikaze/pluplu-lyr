@@ -1,7 +1,0 @@
-// Offsets of the structs of pluplu's closed.cpp, in bytes.
-let env.core.num.(u64)
-
-// Cell  (closed.cpp:26)
-let {pub} cell_kind : u64 := 0    // Kind, 4
-let {pub} cell_x : u64 := 4    // u32, 4
-let {pub} cell_env : u64 := 8    // Id, 4

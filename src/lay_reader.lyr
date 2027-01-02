@@ -169,21 +169,13 @@ let {pub} reader_ncrefs : u64 := 488    // u64, 8
 let {pub} reader_ready : u64 := 496    // std::atomic<unsigned int>, 4
 let {pub} reader_nparsing : u64 := 500    // std::atomic<unsigned int>, 4
 
-// Reader::Piece  (reader.cpp:3380)
 let {pub} readerpiece_sizeof : u64 := 24
-let {pub} readerpiece_p : u64 := 0    // u8*, 8
-let {pub} readerpiece_bytes : u64 := 8    // size_t, 8
-let {pub} readerpiece_made : u64 := 16    // u32, 4
-
-// Reader::Pieces  (reader.cpp:3381)
-let {pub} readerpieces_sizeof : u64 := 24
-let {pub} readerpieces_d : u64 := 0    // Reader::Piece*, 8
-let {pub} readerpieces_n : u64 := 8    // u32, 4
-let {pub} readerpieces_cap : u64 := 12    // u32, 4
-let {pub} readerpieces_next : u64 := 16    // std::atomic<unsigned int>, 4
-let {pub} readerpieces_whole : u64 := 20    // std::atomic<unsigned int>, 4
-
-// Done  (reader.cpp:3677)
+let {pub} readerpiece_p : u64 := 0
+let {pub} readerpiece_bytes : u64 := 8
+let {pub} readerpiece_made : u64 := 16
+let {pub} readerpieces_n : u64 := 8
+let {pub} readerpieces_next : u64 := 16
+let {pub} readerpieces_whole : u64 := 20
 let {pub} done_sizeof : u64 := 16
-let {pub} done_r : u64 := 0    // Reader*, 8
-let {pub} done_ci : u64 := 8    // u64, 8
+let {pub} done_r : u64 := 0
+let {pub} done_ci : u64 := 8
