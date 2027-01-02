@@ -59,7 +59,7 @@ let env.package.machine.(
 )
 let env.package.options.(env_chunk, env_cold, env_force_cold, env_look, env_piece, env_pool, setting_or)
 let env.package.reader_1.(
-  chunk_ctor, copytable_open, listtable_close, listtable_open, name_ent_eq, stall, stall_chunk, worker_cap,
+  chunk_ctor, copytable_open, finish_fast_one, listtable_close, listtable_open, name_ent_eq, stall, stall_chunk, worker_cap,
   worker_ctor, worker_d_ctor, worker_finish_lps, worker_keep_list, worker_keep_list_1, worker_keep_once,
   worker_keep_once_0, worker_keep_once_1, worker_keep_once_2, worker_keep_str_file, worker_put,
   worker_put_const, worker_put_level, worker_put_name, worker_put_name_num_file, worker_put_nat_file,
@@ -716,6 +716,7 @@ let export_parse : mut ram -> u64 -> u64 -> u64 -> () / clock, fs.read, alloc, s
       )
       | false -> match cold with
         | true -> (
+          m.fk_fr_used := false;
           reader_begin_checking m r meanwhile;
           // meanwhile->run(1, work) and run_parallel(1, work) both call work(0)
           reader_work_cold m r 0;
@@ -1514,11 +1515,26 @@ let export_report_cold : mut ram -> u64 -> () / alloc, state, diverge, fail esca
     say m "s, all together\n"
   )
 
+let export_finish_leaves : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m i -> match i < vec.len m.fk_stk_v with
+    | false -> ()
+    | true -> (
+      let ie := m.fk_stk_v[i];
+      let _ := finish_fast_one m (ie * 3);
+      export_finish_leaves m (i + 1)
+    )
+
 // reader.cpp:3956-4169: all that follows when the rows are there
 let export_finish :
   mut ram -> u64 -> bool -> f64 -> f64 -> u64 -> i32 / clock, alloc, state, diverge, fail escape :=
   | m r verbose t0 t1 lines -> (
     let top := stack_top m;
+    (match m.fk_fr_used with
+      | false -> ()
+      | true -> (
+        export_finish_leaves m 0;
+        vec.truncate 0 m.fk_stk_v
+      ));
     export_last_settle m r;
     let nlate := ld64 m (r + reader_nlate);
     export_level_flags m 0;
@@ -1556,7 +1572,11 @@ let export_after : mut ram -> u64 -> bool -> f64 -> i32 / clock, fs.read, alloc,
     let t1 := export_times m r;
     let failed := export_failed m r verbose;
     match failed with
-      | true -> i32_of_u32 exit_reject
+      | true -> (
+        m.fk_fr_used := false;
+        vec.truncate 0 m.fk_stk_v;
+        i32_of_u32 exit_reject
+      )
       | false -> (
         let lines := export_counts m r;
         export_finish m r verbose t0 t1 lines
@@ -1571,12 +1591,18 @@ let {pub} read_export : mut ram -> u64 -> i32 -> bool -> u64 -> i32 / clock, fs.
     let r := stack_alloc m reader_sizeof;
     reader_ctor m r;
     export_start m r;
-    // `threads` is not looked at: the port has one worker (see export_workers)
+    let use_par := (1 < threads) ∧ (match m.file_stream with | true -> false | false -> true);
+    m.fk_fr_used := use_par;
+    vec.truncate 0 m.fk_stk_v;
     export_capacities m r;
     export_workers m r;
     let no_header := export_header m r verbose;
     let rc := match no_header with
-      | true -> i32_of_u32 exit_reject
+      | true -> (
+        m.fk_fr_used := false;
+        vec.truncate 0 m.fk_stk_v;
+        i32_of_u32 exit_reject
+      )
       | false -> (
         export_parse m r path meanwhile;
         vec.truncate 0 m.fk_gm_c;
@@ -2422,6 +2448,7 @@ let fast_commit_sort :
     match true with
       | _ when (0x8000000000000000 ≤ n2c) ∧ (a < next1) ∧ (ie = next2) ∧ (ie < claimed) -> (
         put_row_native m ie t_sort a 0 0;
+        (match m.fk_fr_used ∧ (0 < a) with | true -> (match vec.push ie m.fk_stk_v with | ok _ -> () | err _ -> ()) | false -> ());
         (nq, n01, n2c + 1)
       )
       | _ -> (
@@ -2661,6 +2688,7 @@ let fast_commit_const_1 :
       | _ when (0x8000000000000000 ≤ n2c) ∧ (name < next0) ∧ (u0 < next1) ∧ (ie = next2) ∧ (ie < claimed) -> (
         let l := worker_keep_once_1 m self gv_g_lists u0;
         put_row_native m ie t_const name (u32 (l & 0xffffffff)) (u32 (l >> 32));
+        (match m.fk_fr_used with | true -> (match vec.push ie m.fk_stk_v with | ok _ -> () | err _ -> ()) | false -> ());
         vec_push64 m (ck + chunk_crefs) ((u64 ie << 32) | u64 name);
         (nq, n01, n2c + 1)
       )
@@ -2687,6 +2715,7 @@ let fast_commit_const_2 :
       | _ when (0x8000000000000000 ≤ n2c) ∧ (name < next0) ∧ (u0 < next1) ∧ (u1 < next1) ∧ (ie = next2) ∧ (ie < claimed) -> (
         let l := worker_keep_once_2 m self gv_g_lists u0 u1;
         put_row_native m ie t_const name (u32 (l & 0xffffffff)) (u32 (l >> 32));
+        (match m.fk_fr_used with | true -> (match vec.push ie m.fk_stk_v with | ok _ -> () | err _ -> ()) | false -> ());
         vec_push64 m (ck + chunk_crefs) ((u64 ie << 32) | u64 name);
         (nq, n01, n2c + 1)
       )

@@ -370,76 +370,6 @@ let {pub} copytable_open : mut ram -> u64 -> u64 -> () / alloc, state, diverge, 
     st64 m (self + copytable_slot) 0
   )
 
-// void CopyTable::close()  (reader.cpp:194)
-let {pub} copytable_close : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
-    vec.truncate 0 m.copy_tab;
-    st64 m (self + copytable_slot) 0
-  )
-
-// The lambda `is` of copy_in_table (reader.cpp:396) is a block on the scratch
-// stack: +0 u32 TAG (which instance of same_row), +8 u64 the address of the Parts.
-let copytable_is : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m is_ q -> (
-    let tag := ld32 m is_;
-    let p := ld64 m (is_ + 8);
-    same_row_k m tag q p
-  )
-
-// A place in use (reader.cpp:209): the row that is found there, or NONE to go on.
-let copytable_find_at : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m h x id is_ -> match decide_bool ((x >> 32) = (h >> 32)) with
-    | false -> none_
-    | true -> (
-      let r := u32 (x & 0xffffffff) - 1;
-      match decide_bool (r = id) with
-        | true -> r
-        | false -> (
-          let same := copytable_is m is_ r;
-          match same with
-            | true -> r
-            | false -> none_
-        )
-    )
-
-// The loop of find_or_put (reader.cpp:201): k is the count, i the place.
-let copytable_find_from : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self h near_ id is_ i0 k -> match k < copytable_near + copytable_far with
-    | false -> none_
-    | true -> (
-      let i := match decide_bool (k = copytable_near) with
-        | true -> h >> 20
-        | false -> i0;
-      let idx := u32 ((i & u64 (vec.len m.copy_tab - 1)) & 0xffffffff);
-      match true with
-        | _ when idx < vec.len m.copy_tab -> (
-          let x := m.copy_tab[idx];
-          match x with
-            | 0 -> (
-              m.copy_tab[idx] := ((h >> 32) << 32) | u64 (id + 1);
-              id
-            )
-            | _ -> (
-              let found := copytable_find_at m h x id is_;
-              match decide_bool (found = none_) with
-                | false -> found
-                | true -> copytable_find_from m self h near_ id is_ (i + 1) (k + 1)
-            )
-        )
-        | _ -> none_
-    )
-
-// u32 CopyTable::find_or_put<(anonymous namespace)::copy_in_table<11>(u32, u32, const (anonymous namespace)::Parts&)::<lambda(u32)> >(u64 h, u64 near, u32 id, (anonymous)* is)  (reader.cpp:199)
-let {pub} copytable_find_or_put : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self h near_ id is_ -> (
-    let i := near_ + (h & u64 (copytable_near - 1));
-    copytable_find_from m self h near_ id is_ i 0
-  )
-
-// The lists of universe levels that constants have, each kept once where there
-// is room: then its address tells it from others, and the fast kernel need not
-// look at it. Nothing else depends on it.
-
 // the loop of ListTable::open (reader.cpp:226)
 let listtable_open_size : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m n least -> match n < least with
@@ -483,407 +413,17 @@ let {pub} stall_chunk : mut ram -> u64 -> () / alloc, state, diverge, fail escap
 let {pub} row_word : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m id -> row_get_w m id
 
-// Row q, which another row is to be a copy of. It can be found from the moment
-// when it is in a link or in the table, and that is a few instructions before
-// its word is complete. So who takes it waits for that. Then all that a finished
-// row is made of is finished too, first copies included and in whatever chunk
-// they are, and a record can be checked while the rest of the file is read. The
-// wait ends: each row is written once, and nobody waits between these two.
+let {pub} variable_class : u32 := 0xFFFFFFFF
 
-// void wait_for_word(u32 q)  (reader.cpp:279)
-let {pub} wait_for_word : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m q -> (
-    let w := row_word m q;
-    match decide_bool ((w & f_ready) = 0) with
-      | true -> wait_for_word m q   // sched_yield
-      | false -> ()
-  )
-
-// u32 complete(u32 q)  (reader.cpp:282)
-let {pub} complete : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m q -> (
-    let w := row_word m q;
-    (match decide_bool ((w & f_ready) = 0) with
-      | true -> wait_for_word m q
-      | false -> ());
-    q
-  )
-
-// The class of a part whose word is w. All variables are one class. There are
-// no branches: which it is cannot be foretold.
-let {pub} variable_class : u32 := 0xFFFFFFFF    // VARIABLE = NONE (reader.cpp:290)
-
-// u32 class_of(u32 id, u32 w)  (reader.cpp:291)
-let {pub} class_of : mut ram -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m id w -> (
-    let variable := match w & 15 with
-      | 0 -> variable_class
-      | _ -> u32 0;
-    let rep := row_get_rep m id;
-    let x := if_flag m w f_copy (id ^ rep);
-    (id ^ x) | variable
-  )
-
-// bool is_class(u32 id, u32 cls)  (reader.cpp:296)
-let {pub} is_class : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m id cls -> (
-    let w := row_word m id;
-    let c := class_of m id w;
-    decide_bool (c = cls)
-  )
-
-// u64 mask_of(u32 id, u32 w)  (reader.cpp:297)
 let {pub} mask_of_2 : mut ram -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m id w -> (
     let sup := node_sup m w;
     let hi := row_get_hi m id;
-    u64 (sup & (sup_ovf - 1)) | (u64 hi << 22)    // SUP_BITS
+    u64 (sup & (sup_ovf - 1)) | (u64 hi << 22)
   )
 
-// u64 mask_of(u32 id)  (reader.cpp:300)
-let {pub} mask_of : mut ram -> u32 -> u64 / alloc, state, diverge, fail escape :=
-  | m id -> (
-    let w := row_get_w m id;
-    mask_of_2 m id w
-  )
-
-// What a row is made of (Parts, lay_reader): the classes of its parts (for a
-// projection the name and the field in place of the first two), the variables
-// that they read as seen from the row, and whether a binder's body reads what it
-// binds.
-
-// bool same_order(Parts p, Parts q)  (reader.cpp:313): of the two Parts only x,
-// y and z are read, so these six are passed.
-// Do the variables of p.x, p.y and p.z lie among each other as those of q's?
-let same_order_parts : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m px py pz qx qy qz -> (
-    let u := px | py | pz;
-    let v := qx | qy | qz;
-    same_order_loop m u v px py pz qx qy qz
-  )
-
-// the for (;;) of same_order
-let same_order_loop : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m u0 v0 px0 py0 pz0 qx0 qy0 qz0 -> (
-    // A run of variables with no gap in either.
-    match true with
-      | _ when (u0 = 0) ∨ (v0 = 0) -> decide_bool (u0 = v0)
-      | _ -> (
-        let s := ctz64 u0;
-        let t := ctz64 v0;
-        let u := u0 >> (s & 63);
-        let px := px0 >> (s & 63);
-        let py := py0 >> (s & 63);
-        let pz := pz0 >> (s & 63);
-        let v := v0 >> (t & 63);
-        let qx := qx0 >> (t & 63);
-        let qy := qy0 >> (t & 63);
-        let qz := qz0 >> (t & 63);
-        same_order_run m u v px py pz qx qy qz
-      )
-  )
-
-// the second half of one round
-let same_order_run : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m u v px py pz qx qy qz -> (
-    let differ := (px ^ qx) | (py ^ qy) | (pz ^ qz);
-    match differ with
-      | 0 -> true
-      | _ -> (
-        let both := u & v;
-        let run := ctz64 (~both);   // there are at most 53 variables
-        let one : u64 := 1;
-        let low := (one << (run & 63)) - 1;
-        match decide_bool ((differ & low) = 0) with
-          | false -> false
-          | true -> same_order_loop m (u >> (run & 63)) (v >> (run & 63)) (px >> (run & 63)) (py >> (run & 63))
-              (pz >> (run & 63)) (qx >> (run & 63)) (qy >> (run & 63)) (qz >> (run & 63))
-      )
-  )
-
-// if (TAG == T_PROJ) return r.a == p.ca && r.b == p.cb && is_class(r.c, p.cc);
-let same_row_proj : mut ram -> u32 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m a b c p -> (
-    let ca := ld32 m (p + parts_ca);
-    match decide_bool (a = ca) with
-      | false -> false
-      | true -> (
-        let cb := ld32 m (p + parts_cb);
-        match decide_bool (b = cb) with
-          | false -> false
-          | true -> (
-            let cc := ld32 m (p + parts_cc);
-            is_class m c cc
-          )
-      )
-  )
-
-// the end of same_row for a binder: the body's first variable is its own
-let same_row_binder : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m p ox oy -> (
-    let inner := ld32 m (p + parts_inner);
-    match decide_bool ((oy & 1) = u64 inner) with
-      | false -> false
-      | true -> same_row_order m p ox (oy >> 1) 0
-  )
-
-let same_row_let : mut ram -> u32 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m c p ox oy -> (
-    let cc := ld32 m (p + parts_cc);
-    let ok_c := is_class m c cc;
-    match ok_c with
-      | false -> false
-      | true -> (
-        let oz := mask_of m c;
-        let inner := ld32 m (p + parts_inner);
-        match decide_bool ((oz & 1) = u64 inner) with
-          | false -> false
-          | true -> same_row_order m p ox oy (oz >> 1)
-      )
-  )
-
-// return same_order(p, o);
-let same_row_order : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m p ox oy oz -> (
-    let px := ld64 m (p + parts_x);
-    let py := ld64 m (p + parts_y);
-    let pz := ld64 m (p + parts_z);
-    same_order_parts m px py pz ox oy oz
-  )
-
-// Parts o (reader.cpp:336); of it only x, y and z are ever set and read.
-let same_row_vars : mut ram -> u32 -> u32 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m tag a b c p -> (
-    let ox := mask_of m a;
-    let oy := mask_of m b;
-    match true with
-      | _ when (tag = t_lam) ∨ (tag = t_pi) -> same_row_binder m p ox oy
-      | _ -> match decide_bool (tag = t_let) with
-        | true -> same_row_let m c p ox oy
-        | false -> same_row_order m p ox oy 0
-  )
-
-// the parts after the tag test
-let same_row_parts : mut ram -> u32 -> u32 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m tag a b c p -> (
-    let ca := ld32 m (p + parts_ca);
-    let ok_a := is_class m a ca;
-    match ok_a with
-      | false -> false
-      | true -> match decide_bool (tag = t_mdata) with
-        | true -> true
-        | false -> (
-          let cb := ld32 m (p + parts_cb);
-          let ok_b := is_class m b cb;
-          match ok_b with
-            | false -> false
-            | true -> same_row_vars m tag a b c p
-        )
-  )
-
-// template <u32 TAG> bool same_row(u32 q, const Parts& p), TAG as a parameter
-// Is row q of this kind and made of these parts?
-let {pub} same_row_k : mut ram -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m tag q p -> (
-    let (w, a, b, c) := row_get_wabc m q;
-    let t := node_tag m w;
-    match decide_bool (t = tag) with
-      | false -> false
-      | true -> match decide_bool (tag = t_proj) with
-        | true -> same_row_proj m a b c p
-        | false -> same_row_parts m tag a b c p
-  )
-
-// bool same_row<11>(u32 q, const Parts* p)  (reader.cpp:330)
-let {pub} same_row : mut ram -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m q p -> same_row_k m t_mdata q p
-
-// A row has room for a link to one that is made of it, in `rep`, if it is no copy
-// itself; and an application for a second one, in `c`. A link says how far away
-// the other row is, and in its lowest bits something about what that is made of.
-// It is the same for a row and its copies. So nearly all rows that are not what
-// is looked for need not be looked at; and they may be anywhere, in no cache.
 let {pub} mark_bits : u32 := 6
-// the other row may be before this one, if a copy was made of a later row
 let {pub} link_middle : u32 := 0x2000000    // MIDDLE = 1u << (31 - MARK_BITS)
-
-// The instance for u32 masks (reader_2's copy_in) gives the same numbers when
-// its x and y are widened. __BMI2__ is not defined.
-
-// u32 parts_mark<long unsigned int>(u32 tag, u32 ca, u32 cb, u32 cc, u32 inner, long unsigned int x, long unsigned int y)  (reader.cpp:360)
-let {pub} parts_mark : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | _ tag ca0 cb0 cc inner x y -> (
-    let ca := ca0 + (match x & y with
-      | 0 -> u32 0
-      | _ -> u32 1);
-    let cb := cb0 + (match y < x with
-      | true -> u32 1
-      | false -> u32 0);
-    (ca * 0x9E3779B1 + cb * 0x85EBCA77 + cc * 0xC2B2AE3D + tag * 0x27D4EB2F + (inner << 31)) >> 26    // 32 - MARK_BITS
-  )
-
-// u32 make_link(u32 hang, u32 id, u32 mark)  (reader.cpp:377)
-let {pub} make_link : mut ram -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | _ hang id mark -> (((id - hang + link_middle) << 6) | mark)
-
-// Can there be a link from hang to id? They may be too far from each other.
-
-// bool in_reach(u32 hang, u32 id)  (reader.cpp:379)
-let {pub} in_reach : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | _ hang id -> (id - hang + link_middle - 1) < 0x3FFFFFF    // 2 * MIDDLE - 1
-
-// u32 linked_row(u32 hang, u32 link)  (reader.cpp:380)
-let {pub} linked_row : mut ram -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | _ hang link -> hang - link_middle + (link >> 6)
-
-// bool same_mark(u32 x, u32 y)  (reader.cpp:381)
-let {pub} same_mark : mut ram -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | _ x y -> decide_bool (((x ^ y) & 63) = 0)    // (1u << MARK_BITS) - 1
-
-// a bool as the integer C++ makes of it
-let bit_of : mut ram -> bool -> u64 / alloc, state, diverge, fail escape :=
-  | _ true -> 1
-  | _ false -> 0
-
-// the second mixing of h (reader.cpp:390)
-let copy_in_table_hash : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m h x y u both -> (
-    let low := u & (0 - u);
-    let b0 := match both with
-      | 0 -> u64 0
-      | _ -> u64 1;
-    let b1 := match x & low with
-      | 0 -> u64 0
-      | _ -> u64 1;
-    let b2 := match y & low with
-      | 0 -> u64 0
-      | _ -> u64 1;
-    let gt := y < x;
-    let b3 := bit_of m gt;
-    let b4 := match both & (both - 1) with
-      | 0 -> u64 0
-      | _ -> u64 1;
-    let h2 := (h ^ (h >> 31) ^ (b0 | (b1 << 1) | (b2 << 2) | (b3 << 3) | (b4 << 4))) * 0xC2B2AE3D27D4EB4F;
-    h2 ^ (h2 >> 32)
-  )
-
-// h of copy_in_table (reader.cpp:384-392)
-let copy_in_table_key : mut ram -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m tag p -> (
-    let ca := ld32 m (p + parts_ca);
-    let cb := ld32 m (p + parts_cb);
-    let h0 := ((u64 ca << 32) | u64 cb) * 0x9E3779B97F4A7C15;
-    // Of the variables only what is the same for every copy, and cheap.
-    let x := ld64 m (p + parts_x);
-    let y := ld64 m (p + parts_y);
-    let z := ld64 m (p + parts_z);
-    let u := x | y | z;
-    let both := x & (y | z);
-    let cc := ld32 m (p + parts_cc);
-    let inner := ld32 m (p + parts_inner);
-    let h1 := (h0 ^ (h0 >> 29) ^ ((u64 cc << 8) | u64 ((tag << 1) | inner))) * 0xD6E8FEB86659FD93;
-    copy_in_table_hash m h1 x y u both
-  )
-
-// template <u32 TAG> u32 copy_in_table(u32 id, u32 hang, const Parts& p), TAG as a parameter
-let {pub} copy_in_table_k : mut ram -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m tag id hang p -> (
-    let h := copy_in_table_key m tag p;
-    let near_ := match decide_bool (hang = variable_class) with
-      | true -> h >> 24
-      | false -> u64 hang >> 2;
-    let top := stack_top m;
-    let is_ := stack_alloc m 16;
-    st32 m is_ tag;
-    st64 m (is_ + 8) p;
-    let r := copytable_find_or_put m gv_g_copies h near_ id is_;
-    stack_release m top;
-    match true with
-      | _ when (r = none_) ∨ (r = id) -> id
-      | _ -> complete m r
-  )
-
-// u32 copy_in_table<11>(u32 id, u32 hang, const Parts* p)  (reader.cpp:383)
-let {pub} copy_in_table : mut ram -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m id hang p -> copy_in_table_k m t_mdata id hang p
-
-// The loop of copy_of over the two links of the row hang (reader.cpp:403);
-// second: field is 3 (c), else 5 (rep).
-let copy_of_link : mut ram -> u32 -> u32 -> u32 -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
-  | m tag id hang p mine second -> (
-    let foff : u32 := match second with | true -> 3 | false -> 5;
-    let q := row_get_field m hang foff;
-    let free := match q with
-      | 0 -> in_reach m hang id
-      | _ -> false;
-    match free with
-      | true -> (
-        row_set_field m hang foff mine;
-        id
-      )
-      | false -> copy_of_taken m tag id hang p mine second q
-  )
-
-// the link is in use, or cannot be: q is what is there
-let copy_of_taken : mut ram -> u32 -> u32 -> u32 -> u64 -> u32 -> bool -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m tag id hang p mine second q -> (
-    let hit := match q with
-      | 0 -> false
-      | _ -> same_mark m q mine;
-    match hit with
-      | false -> copy_of_go_on m tag id hang p mine second
-      | true -> (
-        let r := linked_row m hang q;
-        match decide_bool (r = id) with
-          | true -> id
-          | false -> (
-            let same := same_row_k m tag r p;
-            match same with
-              | true -> complete m r
-              | false -> copy_of_go_on m tag id hang p mine second
-          )
-      )
-  )
-
-// if (link == &G.nodes[hang].c || node_tag(...) != T_APP) break;  and after the loop
-let copy_of_go_on : mut ram -> u32 -> u32 -> u32 -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
-  | m tag id hang p mine second -> (
-    match second with
-      | true -> copy_in_table_k m tag id hang p
-      | false -> (
-        let w := row_get_w m hang;
-        let t := node_tag m w;
-        match decide_bool (t = t_app) with
-          | false -> copy_in_table_k m tag id hang p
-          | true -> copy_of_link m tag id hang p mine true
-      )
-  )
-
-// The first copy of row `id`, or `id` itself if this is the first; `hang` is
-// the newest class among those of its parts, which are ready.
-// template <u32 TAG> u32 copy_of(u32 id, u32 hang, const Parts& p), TAG as a parameter
-let {pub} copy_of_k : mut ram -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m tag id hang p -> (
-    match decide_bool (hang = variable_class) with
-      | true -> copy_in_table_k m tag id hang p
-      | false -> (
-        let ca := ld32 m (p + parts_ca);
-        let cb := ld32 m (p + parts_cb);
-        let cc := ld32 m (p + parts_cc);
-        let inner := ld32 m (p + parts_inner);
-        let x := ld64 m (p + parts_x);
-        let y := ld64 m (p + parts_y);
-        let fp := parts_mark m tag ca cb cc inner x y;
-        let mine := make_link m hang id fp;
-        copy_of_link m tag id hang p mine false
-      )
-  )
-
-// u32 copy_of<11>(u32 id, u32 hang, const Parts* p)  (reader.cpp:400)
-let {pub} copy_of : mut ram -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m id hang p -> copy_of_k m t_mdata id hang p
-
-// VARIABLE is older than all
 
 // u32 newest(u32 a, u32 b)  (reader.cpp:416)
 let {pub} newest_u32 : u32 -> u32 -> u32 :=
@@ -956,7 +496,7 @@ let same_order_2_loop : u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / diverge
       same_order_2_run (u0 >> s) (v0 >> t) (px0 >> s) (py0 >> s) (qx0 >> t) (qy0 >> t)
     )
 
-let same_order_2 : u32 -> u32 -> u32 -> u32 -> bool / diverge :=
+let {pub} same_order_2 : u32 -> u32 -> u32 -> u32 -> bool / diverge :=
   | px py qx qy -> match (px ^ qx) | (py ^ qy) with
     | 0 -> true
     | _ -> same_order_2_loop (px | py) (qx | qy) px py qx qy
@@ -1054,7 +594,7 @@ let same_row_reg :
       | _ -> false
   )
 
-let copy_table_hash_reg : u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 :=
+let {pub} copy_table_hash_reg : u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 :=
   | tag ca cb cc inner x y z -> (
     let h0 := ((u64 ca << 32) | u64 cb) * 0x9E3779B97F4A7C15;
     let u := x | y | z;
@@ -1525,112 +1065,6 @@ let {pub} finish_other : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / al
 // The variables of x and y, and those of p and q, lie among each other alike.
 // __BMI2__ is not defined.
 
-// bool same_order(u32 x, u32 y, u32 p, u32 q)  (reader.cpp:570)
-let {pub} same_order : mut ram -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m x y p q -> same_order_parts m (u64 x) (u64 y) 0 (u64 p) (u64 q) 0
-
-// u32 word_in(const Rows nodes, u32 id)  (reader.cpp:578)
-let {pub} word_in : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m _ id -> row_get_w m id
-
-// u32 class_in(const Rows nodes, u32 id, u32 w)  (reader.cpp:579)
-let {pub} class_in : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m _ id w -> (
-    let rep := row_get_rep m id;
-    let c := match decide_bool ((w & f_copy) = 0) with
-      | true -> id
-      | false -> rep;
-    match w & 15 with
-      | 0 -> variable_class
-      | _ -> c
-  )
-
-// The parts of a row of this kind, from the variables that they read. In the
-// body of a binder the first is the binder's own.
-// template <u32 TAG> Parts parts_of(u32 ca, u32 cb, u32 x, u32 y), TAG as a parameter
-let {pub} parts_of_k : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m tag ca cb x y ret -> (
-    match decide_bool (tag = t_app) with
-      | true -> parts_put m ret ca cb 0 0 (u64 x) (u64 y) 0
-      | false -> parts_put m ret ca cb 0 (y & 1) (u64 x) (u64 (y >> 1)) 0
-  )
-
-// Parts parts_of<5>(u32 ca, u32 cb, u32 x, u32 y)  (reader.cpp:586)
-// ret is where the result goes, a Parts
-let {pub} parts_of : mut ram -> u32 -> u32 -> u32 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m ca cb x y ret -> parts_of_k m t_pi ca cb x y ret
-
-// template <u32 TAG> bool same_far(...), TAG as a parameter
-let {pub} same_far_k : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m tag q ca cb x y -> (
-    let top := stack_top m;
-    let p := stack_alloc m parts_sizeof;
-    parts_of_k m tag ca cb x y p;
-    let r := same_row_k m tag q p;
-    stack_release m top;
-    r
-  )
-
-// bool same_far<5>(u32 q, u32 ca, u32 cb, u32 x, u32 y)  (reader.cpp:589)
-let {pub} same_far : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m q ca cb x y -> same_far_k m t_pi q ca cb x y
-
-// template <u32 TAG> u32 in_table(...), TAG as a parameter
-let {pub} in_table_k : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m tag id hang ca cb x y -> (
-    let top := stack_top m;
-    let p := stack_alloc m parts_sizeof;
-    parts_of_k m tag ca cb x y p;
-    let r := copy_in_table_k m tag id hang p;
-    stack_release m top;
-    r
-  )
-
-// u32 in_table<5>(u32 id, u32 hang, u32 ca, u32 cb, u32 x, u32 y)  (reader.cpp:592)
-let {pub} in_table : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m id hang ca cb x y -> in_table_k m t_pi id hang ca cb x y
-
-// the end of same_in: the classes agree
-let same_in_vars : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m tag q ca cb x y v w -> (
-    let vw := i32_of_u32 (v | w);
-    match vw < 0 with
-      | true -> same_far_k m tag q ca cb x y
-      | false -> (
-        let p := v >> 9;    // SUP_SHIFT
-        let o := w >> 9;
-        match decide_bool (tag = t_app) with
-          | true -> same_order m x y p o
-          | false -> match (y ^ o) & 1 with
-            | 0 -> same_order m x (y >> 1) p (o >> 1)
-            | _ -> false
-      )
-  )
-
-// Is row q of this kind, with parts of these classes and these variables?
-// template <u32 TAG> bool same_in(...), TAG as a parameter
-let {pub} same_in_k : mut ram -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m tag nodes q ca cb x y -> (
-    let (rw, a, b) := row_get_wab m q;
-    let t := node_tag m rw;
-    match decide_bool (t = tag) with
-      | false -> false
-      | true -> (
-        let v := word_in m nodes a;
-        let w := word_in m nodes b;
-        let ka := class_in m nodes a v;
-        let kb := class_in m nodes b w;
-        match (ka ^ ca) | (kb ^ cb) with
-          | 0 -> same_in_vars m tag q ca cb x y v w
-          | _ -> false
-      )
-  )
-
-// bool same_in<5>(const Rows nodes, u32 q, u32 ca, u32 cb, u32 x, u32 y)  (reader.cpp:596)
-// nodes is the address of a const Rows (passed by value in C++)
-let {pub} same_in : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m nodes q ca cb x y -> same_in_k m t_pi nodes q ca cb x y
-
 // Store::Store(): every default member initialiser of struct Store (store.h:199),
 // in the order of the members. None of the member objects has more to do.
 let store_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
@@ -1898,140 +1332,6 @@ let {pub} reader_init : mut ram -> () / alloc, state, diverge, fail escape :=
     reader_init_names_4 m
   )
 
-// Port of pluplu's reader.cpp (lines 607 to 1189).
-
-// ---- copy_in<TAG>: the instances for T_APP, T_LAM and T_PI; reader_1 has same_in_k, in_table_k and
-// the others with TAG as their first parameter.
-
-// One link of copy_in, in h.rep or h.c: the row to give, or NONE to go on.  (reader.cpp:613-627)
-let copy_in_link : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m nodes foff hang mine id ca cb x y tag -> (
-    let q := row_get_field m hang foff;
-    let hung := match q with
-      | 0 -> in_reach m hang id
-      | _ -> false;
-    match hung with
-      | true -> (
-        row_set_field m hang foff mine;
-        id
-      )
-      | false -> (
-        let marked := same_mark m q mine;
-        let go := match marked with
-          | false -> false
-          | true -> match q with
-            | 0 -> false
-            | _ -> true;
-        match go with
-          | false -> none_
-          | true -> copy_in_follow m nodes hang q id ca cb x y tag
-      )
-  )
-
-// the row at the end of a link, if it is what is looked for  (reader.cpp:615-617)
-let copy_in_follow : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m nodes hang q id ca cb x y tag -> (
-    let r := linked_row m hang q;
-    match decide_bool (r = id) with
-      | true -> id
-      | false -> (
-        let same := same_in_k m tag nodes r ca cb x y;
-        match same with
-          | true -> complete m r
-          | false -> none_
-      )
-  )
-
-// the links of h, the row of hang: the row to give, or NONE  (reader.cpp:611-628)
-let copy_in_hang : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m nodes hang id ca cb x y tag -> (
-    let mark := match decide_bool (tag = t_app) with
-      | true -> parts_mark m tag ca cb 0 0 (u64 x) (u64 y)
-      | false -> parts_mark m tag ca cb 0 (y & 1) (u64 x) (u64 (y >> 1));
-    let mine := make_link m hang id mark;
-    let first := copy_in_link m nodes 5 hang mine id ca cb x y tag;
-    match decide_bool (first = none_) with
-      | false -> first
-      | true -> (
-        let hw := row_get_w m hang;
-        let ht := node_tag m hw;
-        match decide_bool (ht = t_app) with
-          | true -> copy_in_link m nodes 3 hang mine id ca cb x y tag
-          | false -> none_
-      )
-  )
-
-// copy_in<TAG>(const Rows nodes, u32 id, u32 ca, u32 cb, u32 x, u32 y)  (reader.cpp:607), TAG as a value
-let {pub} copy_in_k : mut ram -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m tag nodes id ca cb x y -> (
-    let hang := newest m ca cb;
-    let found := match decide_bool (hang = none_) with   // VARIABLE
-      | true -> none_
-      | false -> copy_in_hang m nodes hang id ca cb x y tag;
-    match decide_bool (found = none_) with
-      | false -> found
-      | true -> in_table_k m tag id hang ca cb x y
-  )
-
-// u32 copy_in<5>(const Rows nodes, u32 id, u32 ca, u32 cb, u32 x, u32 y)  (reader.cpp:607)
-// nodes is the address of a const Rows (passed by value in C++)
-let {pub} copy_in : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m nodes id ca cb x y -> copy_in_k m t_pi nodes id ca cb x y
-
-// the body of finish_in's "if (reads)"  (reader.cpp:637-643): the word, with F_COPY if it is a copy
-let finish_in_copy : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m nodes id a b v w x y tag late word -> (
-    let cb := class_in m nodes b w;
-    let ca := class_in m nodes a v;
-    let r := copy_in_k m tag nodes id ca cb x y;
-    match decide_bool (r = id) with
-      | false -> (
-        row_set_field_cas m late id 5 0 r;
-        word | f_copy
-      )
-      | true -> (
-        stall m false;
-        word
-      )
-  )
-
-// finish_in<TAG, LATE>  (reader.cpp:633), TAG and LATE as values
-let {pub} finish_in_k : mut ram -> u32 -> bool -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m tag late nodes _ id a b v w -> (
-    let x := v >> sup_shift;
-    let y := w >> sup_shift;
-    let reads := match decide_bool (tag = t_app) with
-      | true -> (x | y)
-      | false -> (x | (y >> 1));
-    let word := ((v | w) & f_lparam) | (reads << (sup_shift & 31)) | tag | f_ready;
-    let done_word := match reads with
-      | 0 -> word
-      | _ -> finish_in_copy m nodes id a b v w x y tag late word;
-    row_set_field_cas m late id 0 tag done_word
-  )
-
-// void finish_in<5, true>(const Rows nodes, Row* n, u32 id, u32 a, u32 b, u32 v, u32 w)  (reader.cpp:633)
-// nodes is the address of a const Rows (passed by value in C++)
-let {pub} finish_in : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m nodes n id a b v w -> finish_in_k m t_pi true nodes n id a b v w
-
-// The quick way of finish for an application or a binder  (reader.cpp:654-662):
-// 0 false (a part is not ready), 1 true (done), 2 go on to finish_other
-let finish_quick : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
-  | m nodes id kind a b late -> (
-    let v := word_in m nodes a;
-    let w := word_in m nodes b;
-    match v & w & f_ready with
-      | 0 -> 0
-      | _ -> match (v | w) < 0x80000000 with
-        | false -> 2
-        | true -> (
-          // finish_in<T_APP>, <T_LAM> or <T_PI>: kind is the tag
-          finish_in_k m kind late nodes 0 id a b v w;
-          1
-        )
-  )
-
 // Direct slice-based fast path for finish_k / worker_finish_rows (issue #45).
 // Returns 0 = not same, 1 = same, 2 = needs ram fallback.
 let same_in_slice : slice u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / diverge :=
@@ -2286,7 +1586,7 @@ let copy_in_fast : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / al
   )
 
 // Fast finish for a single row with late == false (the 99.99% worker_finish_rows path)
-let finish_fast_one : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
+let {pub} finish_fast_one : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m id -> (
     let i0 := id << 1;
     match true with
@@ -2932,8 +2232,19 @@ let {pub} worker_keep_str_file : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, st
 let {pub} worker_put : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self ie w a b c -> (
     worker_define m self 2 ie;
-    let row_ := row_at m (u32 (ie & 0xffffffff));
-    row_set_wabc m row_ w a b c
+    let ie32 := u32 (ie & 0xffffffff);
+    let row_ := row_at m ie32;
+    row_set_wabc m row_ w a b c;
+    match m.fk_fr_used with
+      | false -> ()
+      | true -> (
+        let tag := w & 15;
+        match true with
+          | _ when (tag = 1) ∨ (tag = 2) ∨ ((tag = 0) ∧ (sup_bits ≤ a)) -> (
+            match vec.push ie32 m.fk_stk_v with | ok _ -> () | err _ -> ()
+          )
+          | _ -> ()
+      )
   )
 
 // the loop of finish_rows, from row  (reader.cpp:937-939)
@@ -2964,18 +2275,22 @@ let {pub} worker_finish_rows : mut ram -> u64 -> () / alloc, state, diverge, fai
     (match nfresh with
       | 0 -> ()
       | _ -> worker_index_names m self);
-    let ck := ld64 m (self + worker_ck);
-    let known := ldb m (ck + chunk_known + 2);
-    match known with
-      | false -> ()
-      | true -> (
-        let end_ := ld32 m (ck + chunk_next + 8);
-        let unfinished := ld32 m (self + worker_unfinished);
-        match unfinished < end_ with
+    match m.fk_fr_used with
+      | true -> ()
+      | false -> (
+        let ck := ld64 m (self + worker_ck);
+        let known := ldb m (ck + chunk_known + 2);
+        match known with
           | false -> ()
           | true -> (
-            worker_finish_rows_from m ck (unfinished * 3) (end_ * 3);
-            st32 m (self + worker_unfinished) end_
+            let end_ := ld32 m (ck + chunk_next + 8);
+            let unfinished := ld32 m (self + worker_unfinished);
+            match unfinished < end_ with
+              | false -> ()
+              | true -> (
+                worker_finish_rows_from m ck (unfinished * 3) (end_ * 3);
+                st32 m (self + worker_unfinished) end_
+              )
           )
       )
   )

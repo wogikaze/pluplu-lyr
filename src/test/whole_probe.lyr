@@ -17,12 +17,13 @@ let env.package.ref_decl.(ref_decl_init)
 let env.package.sha256.(sha256_init)
 let env.package.store_h.(store_h_init)
 let env.core.effect.(attempt, diverge, fail, log, state)
+let env.core.task.(async)
 let env.core.mem.(alloc, mut)
 let env.core.num.(i32)
 let env.core.result.(err, ok)
 let env.std.(fs, host.(exit, failure, success))
 
-let all : mut ram -> i32 / clock, fs.read, alloc, state, diverge, fail escape :=
+let all : mut ram -> i32 / clock, fs.read, alloc, async, state, sync, diverge, fail escape :=
   | m -> (
     base_init m;
     check_init m;
@@ -40,7 +41,7 @@ let all : mut ram -> i32 / clock, fs.read, alloc, state, diverge, fail escape :=
     plu_main m 0 0
   )
 
-let main : () -> exit / clock, fs.read, alloc, io, state, diverge, log :=
+let main : () -> exit / clock, fs.read, alloc, async, io, state, sync, diverge, log :=
   | () -> match with attempt (ram_new ()) with
     | ok fresh -> (
       let m := mut fresh;

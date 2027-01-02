@@ -3,11 +3,13 @@
 // There is no cpuid, getrusage or second thread here: cpuid gives zeros, the counts of
 // getrusage are zeros, and std::thread::hardware_concurrency() is 1.
 let env.package.base.(clock_rate, give_back_pages, lone_read, memory_counts, now_seconds)
+let env.package.base_h.(vec_ctor, vec_dtor)
 let env.package.check.(check_export, check_meanwhile)
 let env.package.const_base_h.(exit_decline)
 let env.package.const_fast_h.(type_, value)
 let env.package.const_store_h.(huge_file, large_file)
 let env.package.globals.(gv_g, gv_g_times, gv_processor_name)
+let env.package.lay_base_h.(vec_sizeof)
 let env.package.lay_check_h.(
   checkoptions_only, checkoptions_sizeof, checkoptions_stack_bytes, checkoptions_threads,
   checkoptions_verbose,
@@ -26,19 +28,23 @@ let env.package.machine.(
   rejected, say, say_cstr, st32, st64, st8, stack_alloc, stack_release, stack_top, stb, stderr_,
   stdout_, strcmp, strlen, tell, u32_of_i32, xmalloc,
 )
+let env.package.par_finish.(par_finish_nodes)
 let env.package.prelude.(prelude_print_closure, prelude_print_pins)
-let env.package.reader_2.(find_name_path)
+let env.package.reader_1.(finish_k)
+let env.package.reader_2.(find_name_path, settle_row)
 let env.package.reader_3.(read_export, store_digest)
 let env.package.ref_dbg.(dbg_term)
 let env.package.ref_h.(rk_ctor)
 let env.package.ref_tc_1.(rk_begin_task, rk_init)
 let env.package.ref_term.(rstore_import)
-let env.std.(fs)
+let env.std.(fs, vec)
 let env.core.arith.(bits)
 let env.core.arith.(div)
+let env.core.array.(vec)
 let env.core.bool.(bool, false, true)
 let env.core.effect.(attempt, diverge, fail, state)
-let env.core.mem.(alloc, mut)
+let env.core.task.(async)
+let env.core.mem.(alloc, mut, ref)
 let env.core.num.(f64, i32, u8, u32, u64)
 
 // (double)x of a u64: the two exactly representable halves before the sum is rounded
@@ -681,7 +687,7 @@ let main_after : mut ram -> u64 -> u64 -> f64 -> i32 -> i32 / clock, fs.read, al
   )
 
 // from if (!path) on  (main.cpp:119-172)
-let main_run : mut ram -> u64 -> f64 -> i32 / clock, fs.read, alloc, state, diverge, fail escape :=
+let main_run : mut ram -> u64 -> f64 -> i32 / clock, fs.read, alloc, async, state, sync, diverge, fail escape :=
   | m l begun -> (
     let path := ld64 m (l + main_path);
     match path with
@@ -709,8 +715,53 @@ let main_checks : mut ram -> u64 -> bool / fail escape :=
       | _ -> true
   )
 
+let main_settle_def_one : mut ram -> u64 -> ref (vec u32) -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m stack def i -> match i < vec.len def with
+    | false -> ()
+    | true -> (
+      let id := def[i];
+      let ready := finish_k m true 0 id;
+      (match ready with | true -> () | false -> settle_row m id stack);
+      main_settle_def_one m stack def (i + 1)
+    )
+
+let main_settle_def_all : mut ram -> u64 -> ref (vec (vec u32)) -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m stack outs i -> match i < vec.len outs with
+    | false -> ()
+    | true -> (
+      main_settle_def_one m stack outs[i] 0;
+      main_settle_def_all m stack outs (i + 1)
+    )
+
+let main_finish_deferred : mut ram -> i32 -> () / alloc, async, state, sync, diverge, fail escape :=
+  | m threads -> (
+    let did := m.fk_fr_used;
+    m.fk_fr_used := false;
+    match did with
+      | false -> ()
+      | true -> (
+        let nnodes := ld32 m (gv_g + store_nnodes);
+        (match 0 < nnodes with
+          | false -> ()
+          | true -> (
+            let (outs, ndef) := par_finish_nodes m.nodes m.copy_tab nnodes (u32_of_i32 threads);
+            match ndef with
+              | 0 -> ()
+              | _ -> (
+                let top := stack_top m;
+                let stack := stack_alloc m vec_sizeof;
+                vec_ctor m stack;
+                main_settle_def_all m stack (ref outs) 0;
+                vec_dtor m stack;
+                stack_release m top
+              )
+          ));
+        vec.truncate 0 m.copy_tab
+      )
+  )
+
 // (main.cpp:120-128)
-let main_read : mut ram -> u64 -> u64 -> f64 -> i32 / clock, fs.read, alloc, state, diverge, fail escape :=
+let main_read : mut ram -> u64 -> u64 -> f64 -> i32 / clock, fs.read, alloc, async, state, sync, diverge, fail escape :=
   | m l path begun -> (
     let asked := i32_of_u32 (ld32 m (l + main_threads));
     let threads : i32 := match asked < 1 with
@@ -733,7 +784,10 @@ let main_read : mut ram -> u64 -> u64 -> f64 -> i32 / clock, fs.read, alloc, sta
       | false -> 0;
     let read_rc := read_export m path threads verbose meanwhile;
     let rc := match read_rc with
-      | 0 -> main_after m l opt begun threads
+      | 0 -> (
+        main_finish_deferred m threads;
+        main_after m l opt begun threads
+      )
       | _ -> read_rc;
     stack_release m top;
     rc
@@ -744,7 +798,7 @@ let main_read : mut ram -> u64 -> u64 -> f64 -> i32 / clock, fs.read, alloc, sta
 // status of the process (a `return` of C++ main); _exit is `fail (quit code)`.
 // The entry of the Lyren program (not this module) puts the arguments and the
 // file into the memory, calls the *_init functions, then this.
-let {pub} plu_main : mut ram -> i32 -> u64 -> i32 / clock, fs.read, alloc, state, diverge, fail escape :=
+let {pub} plu_main : mut ram -> i32 -> u64 -> i32 / clock, fs.read, alloc, async, state, sync, diverge, fail escape :=
   | m argc argv -> (
     let begun := now_seconds m;
     let top := stack_top m;
@@ -774,7 +828,7 @@ let {pub} plu_prep := (
 let plu_prep_done : i32 -> plu_prep :=
   | rc -> plu_prep (done := true, rc := rc, opt := 0, verbose := false, begun := 0.0, threads := 1)
 
-let {pub} plu_prepare : mut ram -> i32 -> u64 -> plu_prep / clock, fs.read, alloc, state, diverge, fail escape :=
+let {pub} plu_prepare : mut ram -> i32 -> u64 -> plu_prep / clock, fs.read, alloc, async, state, sync, diverge, fail escape :=
   | m argc argv -> (
     let begun := now_seconds m;
     let l := xmalloc m main_locals_sizeof;
@@ -808,6 +862,7 @@ let {pub} plu_prepare : mut ram -> i32 -> u64 -> plu_prep / clock, fs.read, allo
             let read_rc := read_export m path threads verbose meanwhile;
             match read_rc with
               | 0 -> (
+                main_finish_deferred m threads;
                 let show := ld64 m (l + main_show);
                 let print_closure := ld64 m (l + main_print_closure);
                 let print_pins := ld64 m (l + main_print_pins);
