@@ -14,9 +14,7 @@ let env.package.machine.(
 let env.package.stream.(file_stream_init)
 let env.package.main.(main_check_finish, main_init, main_option, plu_main, plu_prep, plu_prepare)
 let env.package.options.(read_environment)
-let env.package.par_read.(
-  arc_t_clone, par_read_begin, par_read_end, par_scan_slice, par_slice_out, push_par_out,
-)
+let env.package.par_read.(par_read_bytes)
 let env.package.prelude.(prelude_init)
 let env.package.reader_1.(reader_init)
 let env.package.ref_dbg.(ref_dbg_init)
@@ -29,8 +27,9 @@ let env.core.option.(none, some)
 let env.core.text.(str, string)
 let env.core.effect.(attempt, diverge, fail, log, state)
 let env.core.task.(async, future, scope, spawn)
-let env.core.mem.(alloc, mut, ref)
+let env.core.mem.(alloc, mem, mut, ref)
 let env.core.num.(i32, u32, u64)
+let env.core.ptr.(unsafe)
 let env.core.result.(err, ok)
 let env.std.(fs, vec)
 let env.std.host.(argument, exit, failure, success, write_error, write_output)
@@ -112,40 +111,26 @@ let threads_arg : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, f
         | _ -> threads_arg m argv (i + 1) n
     )
 
-let run_par_read : mut ram -> u32 -> () / alloc, async, state, sync, diverge, fail escape :=
-  | m j -> (
-    let rplan := par_read_begin m j;
-    match rplan.active with
-      | false -> ()
-      | true -> (
-        let a0 := arc_t_clone (ref rplan.t_arc);
-        let a1 := arc_t_clone (ref rplan.t_arc);
-        let a2 := arc_t_clone (ref rplan.t_arc);
-        let a3 := arc_t_clone (ref rplan.t_arc);
-        let a4 := arc_t_clone (ref rplan.t_arc);
-        let a5 := arc_t_clone (ref rplan.t_arc);
-        let a6 := arc_t_clone (ref rplan.t_arc);
-        let a7 := arc_t_clone (ref rplan.t_arc);
-        let pouts : vec par_slice_out := mut (vec.empty ());
-        with scope 8
-          let w0 := spawn (future (par_scan_slice a0 rplan.s0 rplan.s1))
-          let w1 := spawn (future (par_scan_slice a1 rplan.s1 rplan.s2))
-          let w2 := spawn (future (par_scan_slice a2 rplan.s2 rplan.s3))
-          let w3 := spawn (future (par_scan_slice a3 rplan.s3 rplan.s4))
-          let w4 := spawn (future (par_scan_slice a4 rplan.s4 rplan.s5))
-          let w5 := spawn (future (par_scan_slice a5 rplan.s5 rplan.s6))
-          let w6 := spawn (future (par_scan_slice a6 rplan.s6 rplan.s7))
-          let w7 := spawn (future (par_scan_slice a7 rplan.s7 rplan.s8))
-          push_par_out w0.await pouts
-          push_par_out w1.await pouts
-          push_par_out w2.await pouts
-          push_par_out w3.await pouts
-          push_par_out w4.await pouts
-          push_par_out w5.await pouts
-          push_par_out w6.await pouts
-          push_par_out w7.await pouts;
-        par_read_end m (ref rplan) (ref pouts)
+let load_file_fallback : mut ram -> ref string -> u64 -> u32 -> () / fs.read, alloc, async, state, sync, diverge, fail escape :=
+  | m path meta_size j -> (
+    (match (0 < meta_size) ∧ (meta_size < 0x7fffffc0) with
+      | true -> file_reserve m (u32 (meta_size & 0xffffffff) + 64)
+      | false -> ());
+    match with attempt (fs.read_into path m.t) with
+      | ok (ok _) -> (
+        file_load m;
+        match (1 < j) ∧ (1000000 < m.file_len) ∧ (m.file_len < 0x7fffffc0) with
+          | false -> ()
+          | true -> (
+            let orig := mem.replace m.t (vec.empty ());
+            par_read_bytes m (vec.view orig) j
+          )
       )
+      | ok (err _) -> (
+        say m (made (with attempt ("declined: cannot read ${path}\n")));
+        fail (quit 2)
+      )
+      | err _ -> fail no_memory
   )
 
 let run_par_check : mut ram -> ref par_plan -> i32 / clock, alloc, async, state, sync, diverge, fail escape :=
@@ -221,20 +206,11 @@ let drive : mut ram -> u32 -> i32 / clock, io, process, fs.read, alloc, async, s
               fail (quit 2)
             )
           | false -> (
-            (match (0 < meta_size) ∧ (meta_size < 0x7fffffc0) with
-              | true -> file_reserve m (u32 (meta_size & 0xffffffff) + 64)
-              | false -> ());
-            match with attempt (fs.read_into path m.t) with
-              | ok (ok _) -> (
-                file_load m;
-                let j := threads_arg m argv 0 n;
-                run_par_read m j
-              )
-              | ok (err _) -> (
-                say m (made (with attempt ("declined: cannot read ${path}\n")));
-                fail (quit 2)
-              )
-              | err _ -> fail no_memory
+            let j := threads_arg m argv 0 n;
+            match with unsafe (fs.map_read (ref path) (| data -> par_read_bytes m data j)) with
+              | ok (some _) -> ()
+              | ok none -> load_file_fallback m (ref path) meta_size j
+              | err _ -> load_file_fallback m (ref path) meta_size j
           )
       ));
     let argc := i32_of_u32 (n + 1);

@@ -23,6 +23,7 @@ let env.package.machine.(
   zero_pages,
 )
 let env.core.array.(slice, vec)
+let env.core.text.(bytes)
 let env.core.result.(err, ok)
 let env.core.text.(str)
 let env.std.(fs, vec)
@@ -540,11 +541,16 @@ let hash_bytes_wide_near : ref (slice u64) -> u32 -> u64 -> u64 -> u64 -> u64 ->
   )
   | _ _ _ a b c d -> hash2_v (hash2_v a b) (hash2_v c d)
 
-let hash_bytes_t_u64 : ref (vec u8) -> u32 -> u64 :=
-  | t off when (off < 0xfffffff0) ∧ (off + 16 ≤ vec.len t) -> simd.lane 0 (simd.lanes u64 (simd.load t[off..off + 16]))
-  | _ _ -> 0
+let hash_bytes_t_tail_loop : bytes -> u32 -> u32 -> u32 -> u64 -> u64 / diverge :=
+  | t off i n acc when (i < n) ∧ (off + i < slice.len t) ->
+    hash_bytes_t_tail_loop t off (i + 1) n (acc | (u64 t[off + i] << ((i & 7) << 3)))
+  | _ _ _ _ acc -> acc
 
-let hash_bytes_t_words : ref (vec u8) -> u32 -> u32 -> u64 -> u64 / diverge :=
+let hash_bytes_t_u64 : bytes -> u32 -> u64 / diverge :=
+  | t off when (off < 0xfffffff0) ∧ (off + 16 ≤ slice.len t) -> simd.lane 0 (simd.lanes u64 (simd.load t[off..off + 16]))
+  | t off -> hash_bytes_t_tail_loop t off 0 8 0
+
+let hash_bytes_t_words : bytes -> u32 -> u32 -> u64 -> u64 / diverge :=
   | t off n h when 8 ≤ n -> (
     let y := mix64_v (h ^ hash_bytes_t_u64 t off);
     hash_bytes_t_words t (off + 8) (n - 8) (y * 0x9fb21c651e98df25)
@@ -556,8 +562,8 @@ let hash_bytes_t_words : ref (vec u8) -> u32 -> u32 -> u64 -> u64 / diverge :=
   )
   | _ _ _ h -> mix64_v h
 
-let hash_bytes_t_wide : ref (vec u8) -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> u64 / diverge :=
-  | t off n a b c d when (off < 0xffffffc0) ∧ (off + 64 ≤ vec.len t) -> (
+let hash_bytes_t_wide : bytes -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> u64 / diverge :=
+  | t off n a b c d when (off < 0xffffffc0) ∧ (off + 64 ≤ slice.len t) -> (
     let o1 := off + 16;
     let o2 := off + 32;
     let o3 := off + 48;
@@ -576,7 +582,7 @@ let hash_bytes_t_wide : ref (vec u8) -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -
   )
   | _ _ _ a b c d -> hash2_v (hash2_v a b) (hash2_v c d)
 
-let {pub} hash_bytes_t : ref (vec u8) -> u32 -> u32 -> u64 -> u64 / diverge :=
+let {pub} hash_bytes_t : bytes -> u32 -> u32 -> u64 -> u64 / diverge :=
   | t off n seed -> (
     let h := seed ^ (u64 n * 0x9e3779b97f4a7c15);
     match 64 ≤ n with

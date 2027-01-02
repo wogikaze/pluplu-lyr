@@ -3193,7 +3193,7 @@ let {pub} worker_store_name_str_t : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -
       | false -> ()
       | true -> (
         let seed := hash2 m (u64 pre) (u64 nk_str);
-        let h := hash_bytes_t (ref m.t) off n seed;
+        let h := hash_bytes_t (vec.view m.t) off n seed;
         let mask := ld32 m (gv_g + store_name_index_mask);
         worker_index_place m self mask id h (u32 (h & 0xffffffff)) 0
       )
