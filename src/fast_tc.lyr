@@ -1179,8 +1179,12 @@ let {pub} fk_check_type : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / al
   )
 
 // const V D = eval(dom_row, dtop, dcx); if (A != D) match_arg(row, A, D); return x;
-let fast_tc1_check_arg_dom : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row dom_row dtop dcx x ar -> (
+let fast_tc1_check_arg_dom : mut ram -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self row_dom dtop_x dcx ar -> (
+    let row := u32 (row_dom & 0xffffffff);
+    let dom_row := u32 (row_dom >> 32);
+    let dtop := u32 (dtop_x & 0xffffffff);
+    let x := u32 (dtop_x >> 32);
     let d := fk_eval m self dom_row dtop dcx;
     (match decide_bool (ar = d) with
       | true -> ()
@@ -1188,25 +1192,18 @@ let fast_tc1_check_arg_dom : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 -
     x
   )
 
-// if (t == T_BVAR) { x = top[n.a]; A = type_of(x); }  (fast_tc.cpp:400-402)
-let fast_tc1_check_arg_var : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top a dom_row dtop dcx -> (
-    let x := fkf_get m top a;
-    let ar := fk_type_of m self x;
-    fast_tc1_check_arg_dom m self row dom_row dtop dcx x ar
-  )
-
-// else if (t == T_LAM) return check_lam_arg(...); else ...  (fast_tc.cpp:403-405)
-let fast_tc1_check_arg_other :
-  mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 -> u32 -> u64 -> bool -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self w row top cx dom_row dtop dcx need known t -> match decide_bool (t = t_lam) with
-    | true -> fk_check_lam_arg m self row top cx dom_row dtop dcx need known
-    | false -> fast_tc1_check_arg_row m self w row top cx dom_row dtop dcx need known t
-
-// the else branch of check_arg  (fast_tc.cpp:406-423)
+// the else branch of check_arg  (fast_tc.cpp:406-423), packed args (8 regs, zero TLS spills)
 let fast_tc1_check_arg_row :
-  mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 -> u32 -> u64 -> bool -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self w row top cx dom_row dtop dcx need known t -> (
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self w_nk row_top cx dom_dtop dcx -> (
+    let w := u32 (w_nk & 0xffffffff);
+    let nk := u32 (w_nk >> 32);
+    let row := u32 (row_top & 0xffffffff);
+    let top := u32 (row_top >> 32);
+    let dom_row := u32 (dom_dtop & 0xffffffff);
+    let dtop := u32 (dom_dtop >> 32);
+    let known := nk & 0x7fffffff;
+    let need := 0x80000000 ≤ nk;
     let (x, all, ty) := match known with
       | 0 -> (match need with
         | false -> (ph, false, u32 0)
@@ -1234,7 +1231,7 @@ let fast_tc1_check_arg_row :
       | false -> (
         let did_show := match all with
           | false -> false
-          | true -> match decide_bool (t = t_app) with
+          | true -> match decide_bool ((w & 15) = t_app) with
             | true -> (m.fk_shown_v := x; true)
             | false -> false;
         let ar1 := fk_type_row_chk m self true row top cx;
@@ -1244,23 +1241,32 @@ let fast_tc1_check_arg_row :
           | false -> ());
         ar1
       );
-    fast_tc1_check_arg_dom m self row dom_row dtop dcx x ar
-  )
-
-// (fast_tc.cpp:397-427)
-let fast_tc1_check_arg_body :
-  mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> u64 -> bool -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx dom_row dtop dcx need known -> (
-    let (w, a) := row_get_wa m row;
-    let t := w & 15;
-    match t with
-      | 0 -> fast_tc1_check_arg_var m self row top a dom_row dtop dcx
-      | _ -> fast_tc1_check_arg_other m self w row top cx dom_row dtop dcx need known t
+    fast_tc1_check_arg_dom m self (u64 row | (u64 dom_row << 32)) (u64 dtop | (u64 x << 32)) dcx ar
   )
 
 // V FK::check_arg(u32 row, const V* top, u64 cx, u32 dom_row, const V* dtop, u64 dcx, bool need, V known)  (fast_tc.cpp:395)
-let {pub} fk_check_arg : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> u64 -> bool -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx dom_row dtop dcx need known -> fast_tc1_check_arg_body m self row top cx dom_row dtop dcx need known
+// Packed into 7 args (zero TLS spills).
+let {pub} fk_check_arg_p : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self row_top cx dom_dtop dcx nk -> (
+    let row := u32 (row_top & 0xffffffff);
+    let (w, a) := row_get_wa m row;
+    match w & 15 with
+      | 0 -> (
+        let top := u32 (row_top >> 32);
+        let dom_row := u32 (dom_dtop & 0xffffffff);
+        let dtop := u32 (dom_dtop >> 32);
+        let x := fkf_get m top a;
+        let ar := fk_type_of m self x;
+        fast_tc1_check_arg_dom m self (u64 row | (u64 dom_row << 32)) (u64 dtop | (u64 x << 32)) dcx ar
+      )
+      | 4 -> (
+        let top := u32 (row_top >> 32);
+        let dom_row := u32 (dom_dtop & 0xffffffff);
+        let dtop := u32 (dom_dtop >> 32);
+        fk_check_lam_arg m self row top cx dom_row dtop dcx (0x80000000 ≤ nk) (nk & 0x7fffffff)
+      )
+      | _ -> fast_tc1_check_arg_row m self (u64 w | (u64 nk << 32)) row_top cx dom_dtop dcx
+  )
 
 // V FK::check_lam_arg(u32 row, const V* top, u64 cx, u32 dom_row, const V* dtop, u64 dcx, bool need, V known)  (fast_tc.cpp:429)
 let {pub} fk_check_lam_arg : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> u64 -> bool -> u32 -> u32 / alloc, state, diverge, fail escape :=
@@ -1318,7 +1324,8 @@ let fast_tc1_redex_rest :
     let dependent := match used with
       | true -> fk_is_open m body
       | false -> false;
-    let y := fk_check_arg m self arg_ top cx ba top cx dependent 0;
+    let nk := match dependent with | true -> u32 0x80000000 | false -> u32 0;
+    let y := fk_check_arg_p m self (u64 arg_ | (u64 top << 32)) cx (u64 ba | (u64 top << 32)) cx nk;
     fkf_set m t 0 y;
     let body2 := match dependent with
       | true -> fast_tc1_typed m self false bb t (cx + fk_cell)
@@ -1543,7 +1550,8 @@ let fast_tc1_app_from :
           // against its domain at the arguments before it.
           let (f, tcx0) := fk_open_frame m self t1 i;
           let (_, ba0, bb0) := row_get_wab m row_t;
-          let (wb2, ba2, row2, f2, tcx, i2) := fast_tc1_app_args m self top cx ar vals cod want ba0 bb0 f tcx0 i;
+          let vcw := u64 vals | (u64 cod << 27) | (u64 want << 54);
+          let (wb2, ba2, row2, f2, tcx, i2) := fast_tc1_app_args m self (u64 top | (u64 ar << 32)) cx vcw (u64 ba0 | (u64 bb0 << 32)) (u64 f | (u64 i << 32)) tcx0;
           let t2 := match cod with
             | 0 -> fast_tc1_app_codomain m self lam wb2 ba2 row2 f2 tcx
             | _ -> cod;       // the same for every argument
@@ -1562,14 +1570,23 @@ let fast_tc1_app_from :
     )
 
 // the do-while of the CHK branch  (fast_tc.cpp:529-537)
-// Reads each binder row bb ONCE to get need, tag, ba2, bb2!
+// Packed into 8 regs (zero TLS spills).
 let fast_tc1_app_args :
-  mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 -> (u32, u32, u32, u32, u64, u32)
+  mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> u64 -> (u32, u32, u32, u32, u64, u32)
   / alloc, state, diverge, fail escape :=
-  | m self top cx ar vals cod want ba bb f tcx i -> (
+  | m self top_ar cx vcw ba_bb f_i tcx -> (
+    let top := u32 (top_ar & 0xffffffff);
+    let ar := u32 (top_ar >> 32);
+    let vals := u32 (vcw & 0x7ffffff);
+    let cod := u32 ((vcw >> 27) & 0x7ffffff);
+    let want := u32 (vcw >> 54);
+    let ba := u32 (ba_bb & 0xffffffff);
+    let bb := u32 (ba_bb >> 32);
+    let f := u32 (f_i & 0xffffffff);
+    let i := u32 (f_i >> 32);
     let (wb, ba2, bb2) := row_get_wab m bb;
     let arg_row := fkf_get m ar (i - 1);
-    let need := match (wb >> (sup_shift & 31)) & 1 with | 0 -> false | _ -> true;
+    let need_bit := match (wb >> (sup_shift & 31)) & 1 with | 0 -> u32 0 | _ -> u32 0x80000000;
     let known := match vals with
       | 0 -> u32 0
       | _ -> (
@@ -1578,7 +1595,7 @@ let fast_tc1_app_args :
           | true -> (let idx := (vals << 1) + off; match true with | _ when idx < vec.len m.fk_c -> m.fk_c[idx] | _ -> u32 0)
           | false -> (let idx := ((vals ^ open_) << 1) + off; match true with | _ when idx < vec.len m.fk_o -> m.fk_o[idx] | _ -> u32 0)
       );
-    let x := fk_check_arg m self arg_row top cx ba f tcx need known;
+    let x := fk_check_arg_p m self (u64 arg_row | (u64 top << 32)) cx (u64 ba | (u64 f << 32)) tcx (known | need_bit);
     let f2 := fkf_push m f x;
     let tcx2 := tcx + fk_cell;
     let i2 := i - 1;
@@ -1588,7 +1605,7 @@ let fast_tc1_app_args :
         | _ -> decide_bool ((wb & 15) = want))
       | _ -> false;
     match more with
-      | true -> fast_tc1_app_args m self top cx ar vals cod want ba2 bb2 f2 tcx2 i2
+      | true -> fast_tc1_app_args m self top_ar cx vcw (u64 ba2 | (u64 bb2 << 32)) (u64 f2 | (u64 i2 << 32)) tcx2
       | false -> (wb, ba2, bb, f2, tcx2, i2)
   )
 
