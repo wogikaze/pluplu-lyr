@@ -1132,7 +1132,12 @@ let st64_shared : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail esca
   | m a v when (64 ≤ a) ∧ (a < 0x100000040) -> (
     let off := a - 64;
     let vp := u32 ((off >> 16) & 0xffffffff);
-    let page := cow_page m vp;
+    let hit := match (0 < m.t_base) ∧ decide_bool (u32 (m.t_base & 0xffffffff) = vp) with
+      | true -> u32 (m.t_base >> 32)
+      | false -> match (0 < m.t_valid) ∧ decide_bool (u32 (m.t_valid & 0xffffffff) = vp) with
+        | true -> u32 (m.t_valid >> 32)
+        | false -> 0;
+    let page := match hit with | 0 -> cow_page m vp | p -> p;
     let i := page + u32 ((off >> 3) & 8191);
     match i < vec.len m.w with
       | true -> (m.w[i] := v;)

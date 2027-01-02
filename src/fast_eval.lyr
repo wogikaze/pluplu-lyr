@@ -45,8 +45,8 @@ let env.package.fk_frame.(
 )
 let env.package.fk_map.(
   fk_far_merge, fk_far_stk_len, fk_far_stk_push, fk_fars_clear, fk_fars_commit, fk_fars_get,
-  fk_find_wide, fk_put_wide_slot, fk_rds_get, fk_rds_reset, fkm_clear, fkm_open_clear,
-  leave_binder_arr, link_masks_arr,
+  fk_find_wide, fk_put_wide_slot, fk_rds_get, fk_rds_reset, fkm_clear, fkm_get, fkm_open_clear,
+  fkm_put, leave_binder_arr, link_masks_arr,
 )
 let env.package.fk_intern.(
   fk_block_idx, fk_hash_1, fk_hash_2, fk_hash_key, fk_near_closed, fk_near_closed_1, fk_near_closed_2,
@@ -80,7 +80,10 @@ let env.package.lay_fast_h.(
   tier_grow_at, tier_lim, tier_made, tier_mask, tier_n, tier_nblocks, tier_shift, tier_sizeof, tier_tab,
 )
 let env.package.lay_level_h.(names_arena)
-let env.package.lay_prelude_h.(prelude_ba_get, prelude_ba_size, prelude_nat_ok)
+let env.package.lay_prelude_h.(
+  prelude_ba_get, prelude_ba_size, prelude_bytes, prelude_bytes_data, prelude_nat_ok,
+  prelude_str, prelude_str_by_oflist, prelude_str_expand,
+)
 let env.package.lay_probe_h.(probebudget_earn16, probebudget_short, probebudget_start)
 let env.package.lay_store_h.(
   decl_kind, decl_lps, decl_nlp, decl_sizeof, levelent_a, levelent_kind, levelent_sizeof, store_decls,
@@ -859,7 +862,12 @@ let {pub} wk_sync_native : mut ram -> () / state, fail escape :=
     let f0 : u32 := match ldb m (gv_p + prelude_nat_ok) with | true -> 1 | false -> 0;
     let f1 : u32 := match ldb m (gv_p + prelude_ba_size) with | true -> 2 | false -> 0;
     let f2 : u32 := match ldb m (gv_p + prelude_ba_get) with | true -> 4 | false -> 0;
-    m.wk_flags := f0 | f1 | f2;
+    let f3 : u32 := match ldb m (gv_p + prelude_str_expand) with | true -> 8 | false -> 0;
+    let f4 : u32 := match ldb m (gv_p + prelude_str_by_oflist) with | true -> 16 | false -> 0;
+    let f5 : u32 := match ldb m (gv_p + prelude_bytes_data) with | true -> 32 | false -> 0;
+    let ps : u32 := u32 (ld8 m (gv_p + prelude_str));
+    let pb : u32 := u32 (ld8 m (gv_p + prelude_bytes));
+    m.wk_flags := f0 | f1 | f2 | f3 | f4 | f5 | (ps << 8) | (pb << 16);
   )
 
 let wk_find_14 : mut ram -> u32 -> u32 -> u32 / diverge :=
@@ -1971,7 +1979,7 @@ let fk_frame_width_wide : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, 
         fast_fail m why;
         0
       );
-    genmap_put m (self + fk_widths) (u64 row) width;
+    fkm_put m 7 (u64 row) width;
     stack_leave m;
     width
   )
@@ -1988,7 +1996,7 @@ let {pub} fk_frame_width : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge,
           | _ -> 64 - clz64 mm
       )
       | false -> (
-        let (ok_, w) := genmap_get m (self + fk_widths) (u64 row);
+        let (ok_, w) := fkm_get m 7 (u64 row);
         match ok_ with
           | false -> fk_frame_width_wide m self row
           | true -> w

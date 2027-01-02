@@ -1,4 +1,3 @@
-// Port of pluplu's ref_tc.cpp (lines 16 to 566).
 let env.core.arith.(div)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
@@ -86,7 +85,6 @@ let env.package.ref_term.(
 )
 let env.package.store_h.(node_tag, row_get_b, row_get_c, row_get_w, store_decl_at)
 
-// u64 nat_size_in_bytes(const BN* b)  (ref_tc.cpp:16)
 let {pub} ref_tc_nat_size_in_bytes : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m b -> (
     let n := ld32 m (b + bn_n);
@@ -96,14 +94,12 @@ let {pub} ref_tc_nat_size_in_bytes : mut ram -> u64 -> u64 / alloc, state, diver
     u64 words * 8
   )
 
-// void RK::init()  (ref_tc.cpp:18)
 let {pub} rk_init : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     rstore_init m (self + rk_s);
     st64 m (self + rk_env) (self + rk_ov_main)
   )
 
-// for (u32 i = 0; i < WKI_COUNT; i++) wkc[i] = NONE;  (ref_tc.cpp:33)
 let rk_begin_task_wkc : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self i -> match i < wki_count with
     | false -> ()
@@ -112,7 +108,6 @@ let rk_begin_task_wkc : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fai
       rk_begin_task_wkc m self (i + 1)
     )
 
-// void RK::begin_task(u32 task, bool names_apart)  (ref_tc.cpp:23)
 let {pub} rk_begin_task : mut ram -> u64 -> u32 -> bool -> () / alloc, state, diverge, fail escape :=
   | m self task names_apart -> (
     rstore_reset m (self + rk_s) names_apart;
@@ -128,7 +123,6 @@ let {pub} rk_begin_task : mut ram -> u64 -> u32 -> bool -> () / alloc, state, di
     rk_new_tc m self
   )
 
-// void RK::new_tc()  (ref_tc.cpp:37)
 let {pub} rk_new_tc : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     genmap_clear m (self + rk_c_infer);
@@ -147,7 +141,6 @@ let {pub} rk_new_tc : mut ram -> u64 -> () / alloc, state, diverge, fail escape 
     st32 m (self + rk_nlparams) 0
   )
 
-// E RK::wk_const(u32 which, u32 name)  (ref_tc.cpp:54)
 let {pub} rk_wk_const : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self which name -> (
     let p := self + rk_wkc + u64 which * 4;
@@ -161,7 +154,6 @@ let {pub} rk_wk_const : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, dive
     ld32 m p
   )
 
-// the part of find for a record of the export (ref_tc.cpp:64-79)
 let rk_find_export : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m self name -> (
     let nnames := ld32 m (gv_g + store_nnames);
@@ -195,7 +187,6 @@ let rk_find_export : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail 
       )
   )
 
-// the rest of find, from the test of hidden (ref_tc.cpp:72-79)
 let rk_find_hidden : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> bool -> u64 / alloc, state, diverge, fail escape :=
   | m self name d task cur_task cur_is_block -> (
     let count := ld32 m (self + rk_hidden + genmap_count);
@@ -236,7 +227,6 @@ let rk_find_hidden : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> bool -> u64 /
       )
   )
 
-// const Decl* RK::find(u32 name)  (ref_tc.cpp:62)
 let {pub} rk_find : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m self name -> (
     let env_ := ld64 m (self + rk_env);
@@ -246,7 +236,6 @@ let {pub} rk_find : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail e
       | _ -> d0
   )
 
-// const Decl* RK::get(u32 name)  (ref_tc.cpp:82)
 let {pub} rk_get : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m self name -> (
     let d := rk_find m self name;
@@ -256,7 +245,6 @@ let {pub} rk_get : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail es
     d
   )
 
-// void RK::check_name(u32 name)  (ref_tc.cpp:88)
 let {pub} rk_check_name : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self name -> (
     let d := rk_find m self name;
@@ -268,7 +256,6 @@ let {pub} rk_check_name : mut ram -> u64 -> u32 -> () / alloc, state, diverge, f
       )
   )
 
-// bool RK::has_eta(u32 name)  (ref_tc.cpp:92)
 let {pub} rk_has_eta : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self name -> (
     let d := rk_get m self name;
@@ -283,7 +270,6 @@ let {pub} rk_has_eta : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fa
       )
   )
 
-// E RK::instantiate_type_lparams(const Decl* d, const Lv* ls, u32 n)  (ref_tc.cpp:97)
 let {pub} rk_instantiate_type_lparams : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self d ls n -> (
     let nlp := ld32 m (d + decl_nlp);
@@ -308,7 +294,6 @@ let {pub} rk_instantiate_type_lparams : mut ram -> u64 -> u64 -> u64 -> u32 -> u
       )
   )
 
-// E RK::instantiate_value_lparams(const Decl* d, const Lv* ls, u32 n)  (ref_tc.cpp:104)
 let {pub} rk_instantiate_value_lparams : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self d ls n -> (
     let nlp := ld32 m (d + decl_nlp);
@@ -333,7 +318,6 @@ let {pub} rk_instantiate_value_lparams : mut ram -> u64 -> u64 -> u64 -> u32 -> 
       )
   )
 
-// E RK::ensure_sort_core(E e)  (ref_tc.cpp:114)
 let {pub} rk_ensure_sort_core : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e -> (
     let te := rstore_tag m (self + rk_s) e;
@@ -351,7 +335,6 @@ let {pub} rk_ensure_sort_core : mut ram -> u64 -> u32 -> u32 / alloc, state, div
       )
   )
 
-// E RK::ensure_pi_core(E e)  (ref_tc.cpp:121)
 let {pub} rk_ensure_pi_core : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e -> (
     let te := rstore_tag m (self + rk_s) e;
@@ -369,7 +352,6 @@ let {pub} rk_ensure_pi_core : mut ram -> u64 -> u32 -> u32 / alloc, state, diver
       )
   )
 
-// void RK::check_level(Lv l)  (ref_tc.cpp:128)
 let {pub} rk_check_level : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self l -> (
     let check_lparams := ldb m (self + rk_check_lparams);
@@ -388,7 +370,6 @@ let {pub} rk_check_level : mut ram -> u64 -> u32 -> () / alloc, state, diverge, 
       )
   )
 
-// for (u32 i = 0; i < nls; i++) check_level(S.const_lvls(e)[1 + i]);  (ref_tc.cpp:141)
 let rk_check_const_levels : mut ram -> u64 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self e nls i -> match i < nls with
     | false -> ()
@@ -399,7 +380,6 @@ let rk_check_const_levels : mut ram -> u64 -> u32 -> u32 -> u32 -> () / alloc, s
       rk_check_const_levels m self e nls (i + 1)
     )
 
-// for (u32 i = 0; i < nls; i++) lv[i] = S.const_lvls(e)[1 + i];  (ref_tc.cpp:151, 288, 665)
 let rk_copy_const_levels : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self e lv nls i -> match i < nls with
     | false -> ()
@@ -410,7 +390,6 @@ let rk_copy_const_levels : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> () / al
       rk_copy_const_levels m self e lv nls (i + 1)
     )
 
-// E RK::infer_constant(E e, bool infer_only)  (ref_tc.cpp:134)
 let {pub} rk_infer_constant : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self e infer_only -> (
     let name := rstore_const_name m (self + rk_s) e;
@@ -454,7 +433,6 @@ let {pub} rk_infer_constant : mut ram -> u64 -> u32 -> bool -> u32 / alloc, stat
         )
   )
 
-// the while (T_LAM) loop of infer_lambda; its result is the e after it (ref_tc.cpp:157-163)
 let rk_infer_lambda_binders : mut ram -> u64 -> u32 -> bool -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e infer_only base -> (
     let te := rstore_tag m (self + rk_s) e;
@@ -480,7 +458,6 @@ let rk_infer_lambda_binders : mut ram -> u64 -> u32 -> bool -> u32 -> u32 / allo
       )
   )
 
-// E RK::infer_lambda(E e, bool infer_only)  (ref_tc.cpp:155)
 let {pub} rk_infer_lambda : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self e infer_only -> (
     let base := vec_len m (self + rk_stk);
@@ -497,7 +474,6 @@ let {pub} rk_infer_lambda : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state,
     r
   )
 
-// the while (T_PI) loop of infer_pi; its result is the e after it (ref_tc.cpp:173-180)
 let rk_infer_pi_binders : mut ram -> u64 -> u32 -> bool -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e infer_only base -> (
     let te := rstore_tag m (self + rk_s) e;
@@ -520,7 +496,6 @@ let rk_infer_pi_binders : mut ram -> u64 -> u32 -> bool -> u32 -> u32 / alloc, s
       )
   )
 
-// the while (i > lbase) loop of infer_pi (ref_tc.cpp:185-188)
 let rk_infer_pi_imax : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self i lbase r -> match lbase < i with
     | false -> r
@@ -531,7 +506,6 @@ let rk_infer_pi_imax : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state
       rk_infer_pi_imax m self j lbase r2
     )
 
-// E RK::infer_pi(E e, bool infer_only)  (ref_tc.cpp:171)
 let {pub} rk_infer_pi : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self e infer_only -> (
     let base := vec_len m (self + rk_stk);
@@ -550,7 +524,6 @@ let {pub} rk_infer_pi : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, div
     rstore_mk_sort m (self + rk_s) r
   )
 
-// bool is_eager_reduce(RStore* S, E e)  (ref_tc.cpp:195)
 let {pub} ref_tc_is_eager_reduce : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m s e -> (
     let f := rstore_get_app_fn m s e;
@@ -564,7 +537,6 @@ let {pub} ref_tc_is_eager_reduce : mut ram -> u64 -> u32 -> bool / alloc, state,
       )
   )
 
-// the branch !infer_only of infer_app (ref_tc.cpp:201-213)
 let rk_infer_app_checked : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self e infer_only -> (
     let f := rstore_app_fn m (self + rk_s) e;
@@ -602,7 +574,6 @@ let rk_infer_app_checked : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, 
     rstore_instantiate1 m (self + rk_s) body arg
   )
 
-// the for loop over the arguments in infer_app; gives (f_type, j) (ref_tc.cpp:220-229)
 let rk_infer_app_args : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
   | m self base nargs i j f_type -> match i < nargs with
     | false -> (f_type, j)
@@ -622,7 +593,6 @@ let rk_infer_app_args : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> (u3
         )
     )
 
-// E RK::infer_app(E e, bool infer_only)  (ref_tc.cpp:199)
 let {pub} rk_infer_app : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self e infer_only -> match infer_only with
     | false -> rk_infer_app_checked m self e infer_only
@@ -639,7 +609,6 @@ let {pub} rk_infer_app : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, di
       r
     )
 
-// the while (T_LET) loop of infer_let; its result is the e after it (ref_tc.cpp:238-249)
 let rk_infer_let_binders : mut ram -> u64 -> u32 -> bool -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e infer_only base -> (
     let te := rstore_tag m (self + rk_s) e;
@@ -682,7 +651,6 @@ let rk_infer_let_binders : mut ram -> u64 -> u32 -> bool -> u32 -> u32 / alloc, 
       )
   )
 
-// E RK::infer_let(E e, bool infer_only)  (ref_tc.cpp:236)
 let {pub} rk_infer_let : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self e infer_only -> (
     let base := vec_len m (self + rk_stk);
@@ -699,7 +667,6 @@ let {pub} rk_infer_let : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, di
     r
   )
 
-// for (u32 i = 0; i < I_info->n1; i++) of infer_proj (ref_tc.cpp:290-294)
 let rk_infer_proj_params : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self base n1 i r -> match i < n1 with
     | false -> r
@@ -719,7 +686,6 @@ let rk_infer_proj_params : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / a
         )
     )
 
-// for (u32 i = 0; i < idx; i++) of infer_proj (ref_tc.cpp:297-306)
 let rk_infer_proj_fields : mut ram -> u64 -> u32 -> u32 -> u32 -> bool -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e i_name idx is_prop_type i r -> match i < idx with
     | false -> r
@@ -759,7 +725,6 @@ let rk_infer_proj_fields : mut ram -> u64 -> u32 -> u32 -> u32 -> bool -> u32 ->
         )
     )
 
-// if (!good) kfail("invalid projection"); of infer_proj
 let rk_infer_proj_fail : mut ram -> bool -> () / alloc, state, diverge, fail escape :=
   | m good -> match good with
     | true -> ()
@@ -768,7 +733,6 @@ let rk_infer_proj_fail : mut ram -> bool -> () / alloc, state, diverge, fail esc
       fail (rejected msg)
     )
 
-// E RK::infer_proj(E e, bool infer_only)  (ref_tc.cpp:257)
 let {pub} rk_infer_proj : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self e infer_only -> (
     let node := vec_at m (self + rk_s + rstore_n) node_sizeof e;
@@ -868,7 +832,6 @@ let {pub} rk_infer_proj : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, d
     r
   )
 
-// the gets under P.str_by_oflist in infer_lit (ref_tc.cpp:329-333)
 let rk_infer_lit_oflist : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let a := ld32 m (gv_wk + wellknown_string_oflist);
@@ -884,7 +847,6 @@ let rk_infer_lit_oflist : mut ram -> u64 -> () / alloc, state, diverge, fail esc
     ()
   )
 
-// the case T_NAT of infer_lit (ref_tc.cpp:318-323)
 let rk_infer_lit_nat : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e -> (
     let nat_ok := ldb m (gv_p + prelude_nat_ok);
@@ -913,7 +875,6 @@ let rk_infer_lit_nat : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fai
     rk_wk_const m self wki_nat nat_name2
   )
 
-// the case T_STR of infer_lit (ref_tc.cpp:324-336)
 let rk_infer_lit_str : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self -> (
     let str_ := ld8 m (gv_p + prelude_str);
@@ -940,7 +901,6 @@ let rk_infer_lit_str : mut ram -> u64 -> u32 / alloc, state, diverge, fail escap
     rk_wk_const m self wki_string string_name2
   )
 
-// the case T_BYTES of infer_lit (ref_tc.cpp:337-340)
 let rk_infer_lit_bytes : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self -> (
     let bytes := ld8 m (gv_p + prelude_bytes);
@@ -963,7 +923,6 @@ let rk_infer_lit_bytes : mut ram -> u64 -> u32 / alloc, state, diverge, fail esc
     rk_wk_const m self wki_bytearray ba_name2
   )
 
-// E RK::infer_lit(E e)  (ref_tc.cpp:316)
 let {pub} rk_infer_lit : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e -> (
     let t := rstore_tag m (self + rk_s) e;
@@ -976,7 +935,6 @@ let {pub} rk_infer_lit : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, f
       )
   )
 
-// the switch of infer_type_core (ref_tc.cpp:350-365)
 let rk_infer_type_core_switch : mut ram -> u64 -> u32 -> u32 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self e t a infer_only -> match t with
     | 8 -> rk_infer_lit m self e    // T_NAT
@@ -1002,7 +960,6 @@ let rk_infer_type_core_switch : mut ram -> u64 -> u32 -> u32 -> u32 -> bool -> u
     | 6 -> rk_infer_let m self e infer_only        // T_LET
     | _ -> fail (bug m "ref_tc.cpp:364: bound variable in infer")
 
-// E RK::infer_type_core(E e, bool infer_only)  (ref_tc.cpp:343)
 let {pub} rk_infer_type_core : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self e infer_only -> (
     let nd := ld64 m (self + rk_s + rstore_n + vec_d);
@@ -1041,7 +998,6 @@ let {pub} rk_infer_type_core : mut ram -> u64 -> u32 -> bool -> u32 / alloc, sta
       )
   )
 
-// E RK::check(E e, const u32* lps, u32 nlps)  (ref_tc.cpp:372)
 let {pub} rk_check : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e lps nlps -> (
     let s_check := ldb m (self + rk_check_lparams);
@@ -1057,7 +1013,6 @@ let {pub} rk_check : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, 
     r
   )
 
-// the first while loop of check_next; gives (e, same) (ref_tc.cpp:404-407)
 let rk_check_next_same : mut ram -> u64 -> u64 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
   | m self doms e same -> (
     let n := vec_len m doms;
@@ -1080,7 +1035,6 @@ let rk_check_next_same : mut ram -> u64 -> u64 -> u32 -> u32 -> (u32, u32) / all
       )
   )
 
-// the second while loop of check_next; its result is the e after it (ref_tc.cpp:409-415)
 let rk_check_next_binders : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self doms fvs e -> (
     let t := rstore_tag m (self + rk_s) e;
@@ -1102,7 +1056,6 @@ let rk_check_next_binders : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 / alloc, 
       )
   )
 
-// void RK::check_next(E e, const u32* lps, u32 nlps, RK::Lambdas* before)  (ref_tc.cpp:389)
 let {pub} rk_check_next : mut ram -> u64 -> u32 -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self e lps nlps before -> (
     let s_check := ldb m (self + rk_check_lparams);
@@ -1146,7 +1099,6 @@ let {pub} rk_check_next : mut ram -> u64 -> u32 -> u64 -> u32 -> u64 -> () / all
     st32 m (self + rk_nlparams) s_n
   )
 
-// bool RK::is_prop(E e)  (ref_tc.cpp:433)
 let {pub} rk_is_prop : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self e -> (
     let t := rk_infer m self e;
@@ -1155,14 +1107,12 @@ let {pub} rk_is_prop : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fa
     levels_normalizes_to_zero m (self + rk_s + rstore_lv) l
   )
 
-// E RK::string_lit_bytes(E e)  (ref_tc.cpp:441)
 let {pub} rk_string_lit_bytes : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e -> (
     let v := rstore_str_value m (self + rk_s) e;
     rstore_mk_bytes m (self + rk_s) v
   )
 
-// while (j > 0 && (p[j] & 0xC0) == 0x80) j--;  (ref_tc.cpp:456)
 let rk_string_lit_lead : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m p j -> match 0 < j with
     | false -> j
@@ -1173,14 +1123,12 @@ let rk_string_lit_lead : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, f
         | false -> j
     )
 
-// p[k] & 0x3F  (ref_tc.cpp:459-461)
 let rk_string_lit_cont : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m p k -> (
     let c := ld8 m (p + u64 k);
     u32 c & 0x3F
   )
 
-// code points, last first: the while (i > 0) loop (ref_tc.cpp:454-464)
 let rk_string_lit_chars : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self p i cons_ of_nat r -> match 0 < i with
     | false -> r
@@ -1214,7 +1162,6 @@ let rk_string_lit_chars : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u
       rk_string_lit_chars m self p j cons_ of_nat r2
     )
 
-// E RK::string_lit_to_constructor(E e)  (ref_tc.cpp:444)
 let {pub} rk_string_lit_to_constructor : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e -> (
     let top := stack_top m;
@@ -1243,7 +1190,6 @@ let {pub} rk_string_lit_to_constructor : mut ram -> u64 -> u32 -> u32 / alloc, s
     res
   )
 
-// the while (i > 0) loop of byte_array_lit_data (ref_tc.cpp:476-479)
 let rk_byte_array_lit_bytes : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self s i cons_ of_nat r -> match 0 < i with
     | false -> r
@@ -1257,7 +1203,6 @@ let rk_byte_array_lit_bytes : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 
       rk_byte_array_lit_bytes m self s j cons_ of_nat r2
     )
 
-// E RK::byte_array_lit_data(E e)  (ref_tc.cpp:468)
 let {pub} rk_byte_array_lit_data : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e -> (
     let top := stack_top m;
@@ -1285,7 +1230,6 @@ let {pub} rk_byte_array_lit_data : mut ram -> u64 -> u32 -> u32 / alloc, state, 
     res
   )
 
-// the loop of major_induct and what follows it up to `done:`; gives r (ref_tc.cpp:491-499)
 let rk_major_induct_from : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self t major_idx i -> match i < major_idx with
     | true -> (
@@ -1311,7 +1255,6 @@ let rk_major_induct_from : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, s
         )
     )
 
-// u32 RK::major_induct(const Decl* rec)  (ref_tc.cpp:487)
 let {pub} rk_major_induct : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self rec_ -> (
     let name := ld32 m (rec_ + decl_name);
@@ -1332,7 +1275,6 @@ let {pub} rk_major_induct : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge
       | true -> hr
   )
 
-// E RK::to_cnstr_when_K(const Decl* induct, u32 nparams, E e, bool cheap_rec, bool cheap_proj)  (ref_tc.cpp:505)
 let {pub} rk_to_cnstr_when_k : mut ram -> u64 -> u64 -> u32 -> u32 -> bool -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self induct nparams e cheap_rec cheap_proj -> (
     let ty := rk_infer m self e;
@@ -1386,7 +1328,6 @@ let {pub} rk_to_cnstr_when_k : mut ram -> u64 -> u64 -> u32 -> u32 -> bool -> bo
       )
   )
 
-// for (u32 i = 0; i < ctor->n4; i++) of to_cnstr_when_structure (ref_tc.cpp:562)
 let rk_to_cnstr_when_structure_fields : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self ctor i_name e i result -> (
     let n4 := ld32 m (ctor + decl_n4);
@@ -1399,7 +1340,6 @@ let rk_to_cnstr_when_structure_fields : mut ram -> u64 -> u64 -> u32 -> u32 -> u
       )
   )
 
-// expand_eta_struct, the end of to_cnstr_when_structure (ref_tc.cpp:547-563)
 let rk_to_cnstr_when_structure_expand : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self induct e e_type -> (
     // expand_eta_struct
@@ -1443,7 +1383,6 @@ let rk_to_cnstr_when_structure_expand : mut ram -> u64 -> u64 -> u32 -> u32 -> u
       )
   )
 
-// E RK::to_cnstr_when_structure(const Decl* induct, const Decl* rec, E e, bool cheap_rec, bool cheap_proj)  (ref_tc.cpp:528)
 let {pub} rk_to_cnstr_when_structure : mut ram -> u64 -> u64 -> u64 -> u32 -> bool -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self induct rec_ e cheap_rec cheap_proj -> (
     let flags := ld8 m (induct + decl_flags);
@@ -1506,7 +1445,6 @@ let {pub} rk_to_cnstr_when_structure : mut ram -> u64 -> u64 -> u64 -> u32 -> bo
       )
   )
 
-// for (u32 i = 0; i < nfixed + nfields; i++) of the lambda body (ref_tc.cpp:652-655)
 let rk_inductive_reduce_rec_strip : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self r count i -> match i < count with
     | false -> r
@@ -1523,7 +1461,6 @@ let rk_inductive_reduce_rec_strip : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 /
         )
     )
 
-// auto body = [&]() of inductive_reduce_rec (ref_tc.cpp:650-667); rule is const u32*
 let rk_inductive_reduce_rec_body : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self rec_ rule rec_fn nfixed nfields -> (
     let rhs_row := ld32 m (rule + 8);
@@ -1563,7 +1500,6 @@ let rk_inductive_reduce_rec_body : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 ->
       )
   )
 
-// the search of get_rec_rule_for; gives the rule or 0 (ref_tc.cpp:627-632)
 let rk_inductive_reduce_rec_rule : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m self rules nrules mfn i -> match i < nrules with
     | false -> 0
@@ -1575,7 +1511,6 @@ let rk_inductive_reduce_rec_rule : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 ->
         | false -> rk_inductive_reduce_rec_rule m self rules nrules mfn (i + 1)
     )
 
-// for (u32 i = nfixed; i < nargs; i++) fixed = S.app_fn(fixed);  (ref_tc.cpp:669)
 let rk_inductive_reduce_rec_fixed : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self fixed i nargs -> match i < nargs with
     | false -> fixed
@@ -1584,7 +1519,6 @@ let rk_inductive_reduce_rec_fixed : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 /
       rk_inductive_reduce_rec_fixed m self f (i + 1) nargs
     )
 
-// while (i < stk.n && S.tag(b) == T_LAM) of inductive_reduce_rec; gives (b, i)  (ref_tc.cpp:685-688)
 let rk_inductive_reduce_rec_lams : mut ram -> u64 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
   | m self b i -> (
     let n := vec_len m (self + rk_stk);
@@ -1601,7 +1535,6 @@ let rk_inductive_reduce_rec_lams : mut ram -> u64 -> u32 -> u32 -> (u32, u32) / 
       )
   )
 
-// the block under `if (nfields && S.is_app(rhs))`; gives the new rhs (ref_tc.cpp:682-691)
 let rk_inductive_reduce_rec_beta : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self rhs -> (
     let begin_ := vec_len m (self + rk_stk);
@@ -1627,7 +1560,6 @@ let rk_inductive_reduce_rec_beta : mut ram -> u64 -> u32 -> u32 / alloc, state, 
     res
   )
 
-// for (u32 i = 0; i < count; i++) stk.push(stk[from + i]);  (ref_tc.cpp:698-699)
 let rk_inductive_reduce_rec_push : mut ram -> u64 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self from_ count i -> match i < count with
     | false -> ()
@@ -1637,7 +1569,6 @@ let rk_inductive_reduce_rec_push : mut ram -> u64 -> u32 -> u32 -> u32 -> () / a
       rk_inductive_reduce_rec_push m self from_ count (i + 1)
     )
 
-// the choice of rhs in inductive_reduce_rec (ref_tc.cpp:668-701)
 let rk_inductive_reduce_rec_rhs : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e rec_ rules rule rec_fn base nargs nfixed nfields fields -> (
     let fixed := rk_inductive_reduce_rec_fixed m self e nfixed nargs;
@@ -1688,7 +1619,6 @@ let rk_inductive_reduce_rec_rhs : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> 
       )
   )
 
-// the literal / eta cases for the major premise; *pred_ is predecessor (ref_tc.cpp:606-619)
 let rk_inductive_reduce_rec_major : mut ram -> u64 -> u64 -> u64 -> u32 -> bool -> bool -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self induct rec_ major cheap_rec cheap_proj pred_ -> (
     let t := rstore_tag m (self + rk_s) major;
@@ -1751,7 +1681,6 @@ let rk_inductive_reduce_rec_major : mut ram -> u64 -> u64 -> u64 -> u32 -> bool 
       )
   )
 
-// inductive_reduce_rec from `u32 base = stk.n;` on (ref_tc.cpp:586-707)
 let rk_inductive_reduce_rec_args : mut ram -> u64 -> u32 -> bool -> bool -> u64 -> u64 -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self e cheap_rec cheap_proj out_ rec_ induct rec_fn rules -> (
     let nrules := ld32 m rules;
@@ -1807,7 +1736,6 @@ let rk_inductive_reduce_rec_args : mut ram -> u64 -> u32 -> bool -> bool -> u64 
       )
   )
 
-// inductive_reduce_rec from get_rec_rule_for on (ref_tc.cpp:620-707)
 let rk_inductive_reduce_rec_apply : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self e out_ rec_ rules rec_fn base nargs major_idx major predecessor -> (
     let nrules := ld32 m rules;
@@ -1875,7 +1803,6 @@ let rk_inductive_reduce_rec_apply : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -
       )
   )
 
-// inductive_reduce_rec from the test of rec->kind to `u32 base = stk.n;` (ref_tc.cpp:577-585)
 let rk_inductive_reduce_rec_found : mut ram -> u64 -> u32 -> bool -> bool -> u64 -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self e cheap_rec cheap_proj out_ rec_ rec_fn -> (
     let kind := ld8 m (rec_ + decl_kind);
@@ -1921,7 +1848,6 @@ let rk_inductive_reduce_rec_found : mut ram -> u64 -> u32 -> bool -> bool -> u64
       )
   )
 
-// bool RK::inductive_reduce_rec(E e, bool cheap_rec, bool cheap_proj, E* out)  (ref_tc.cpp:566)
 let {pub} rk_inductive_reduce_rec : mut ram -> u64 -> u32 -> bool -> bool -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self e cheap_rec cheap_proj out_ -> (
     let rec_fn := rstore_get_app_fn m (self + rk_s) e;
@@ -1944,20 +1870,16 @@ let {pub} rk_inductive_reduce_rec : mut ram -> u64 -> u32 -> bool -> bool -> u64
       )
   )
 
-// Port of pluplu's ref_tc.cpp (lines 710 to 1194).
 
-// The macro C_(id), ref_tc.cpp:11: wk_const(WKI_id, WK.id). which is WKI_id, field the offset of WK.id.
 let ref_tc_2_wk : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self which field -> (
     let name := ld32 m (gv_wk + field);
     rk_wk_const m self which name
   )
 
-// S.n[e].w, .a, .b, .c are at this address
 let ref_tc_2_node : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m self e -> vec_at m (self + rk_s + rstore_n) node_sizeof e
 
-// bool RK::quot_reduce_rec(E e, E* out)  (ref_tc.cpp:710)
 let {pub} rk_quot_reduce_rec : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self e dst -> (
     let st := self + rk_s;
@@ -1979,7 +1901,6 @@ let {pub} rk_quot_reduce_rec : mut ram -> u64 -> u32 -> u64 -> bool / alloc, sta
       )
   )
 
-// ref_tc.cpp:723-742, once mk_pos and arg_pos are chosen
 let rk_quot_reduce_rec_args : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self e dst mk_pos arg_pos -> (
     let st := self + rk_s;
@@ -2033,7 +1954,6 @@ let rk_quot_reduce_rec_args : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> bool
       )
   )
 
-// bool RK::reduce_recursor(E e, bool cheap_rec, bool cheap_proj, E* out)  (ref_tc.cpp:745)
 let {pub} rk_reduce_recursor : mut ram -> u64 -> u32 -> bool -> bool -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self e cheap_rec cheap_proj dst -> (
     let qi := ldb m (self + rk_quot_init);
@@ -2045,7 +1965,6 @@ let {pub} rk_reduce_recursor : mut ram -> u64 -> u32 -> bool -> bool -> u64 -> b
       | false -> rk_inductive_reduce_rec m self e cheap_rec cheap_proj dst
   )
 
-// bool RK::reduce_proj_core(E c, u32 sname, u32 idx, E* out)  (ref_tc.cpp:752)
 let {pub} rk_reduce_proj_core : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self c sname idx dst -> (
     // String and ByteArray have eta, so recursors on their literals need only
@@ -2082,7 +2001,6 @@ let {pub} rk_reduce_proj_core : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> bo
       )
   )
 
-// ref_tc.cpp:769-790
 let rk_reduce_proj_core_rest : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self c sname idx dst -> (
     let st := self + rk_s;
@@ -2136,7 +2054,6 @@ let rk_reduce_proj_core_rest : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> boo
       )
   )
 
-// while (skip--) it = S.app_fn(it);
 let rk_reduce_proj_core_skip : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self it skip -> match skip with
     | 0 -> it
@@ -2145,7 +2062,6 @@ let rk_reduce_proj_core_skip : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, stat
       rk_reduce_proj_core_skip m self f (skip - 1)
     )
 
-// bool RK::reduce_proj(E e, bool cheap_rec, bool cheap_proj, E* out)  (ref_tc.cpp:793)
 let {pub} rk_reduce_proj : mut ram -> u64 -> u32 -> bool -> bool -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self e cheap_rec cheap_proj dst -> (
     let x := ref_tc_2_node m self e;
@@ -2164,7 +2080,6 @@ let {pub} rk_reduce_proj : mut ram -> u64 -> u32 -> bool -> bool -> u64 -> bool 
       )
   )
 
-// E RK::nat_translation(E fn, E arg)  (ref_tc.cpp:809)
 let {pub} rk_nat_translation : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self fn_ arg -> (
     stack_enter m;
@@ -2186,7 +2101,6 @@ let {pub} rk_nat_translation : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, stat
     r
   )
 
-// the for (;;) of nat_translation (ref_tc.cpp:814-840)
 let rk_nat_translation_from : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self fn_ arg var_ depth -> (
     let st := self + rk_s;
@@ -2250,7 +2164,6 @@ let rk_nat_translation_from : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 
       )
   )
 
-// for (u32 i = 0; i < 8; i++) of nat_translation (ref_tc.cpp:827-839); NONE also after it
 let rk_nat_translation_steps : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self arg x depth term i -> match i < 8 with
     | false -> none_
@@ -2282,7 +2195,6 @@ let rk_nat_translation_steps : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32
         )
     )
 
-// the body of the if (ref_tc.cpp:830-836): v is Nat.add _ _
 let rk_nat_translation_add : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self arg x depth v -> (
     let st := self + rk_s;
@@ -2325,9 +2237,6 @@ let rk_nat_translation_add : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 /
       )
   )
 
-// The arguments are in reverse order on stk, starting at base.
-// Substitute as many as there are leading lambdas and apply the rest.
-// E RK::beta(E f, u32 base, bool cheap)  (ref_tc.cpp:845)
 let {pub} rk_beta : mut ram -> u64 -> u32 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self f0 base cheap -> (
     let st := self + rk_s;
@@ -2387,7 +2296,6 @@ let {pub} rk_beta : mut ram -> u64 -> u32 -> u32 -> bool -> u32 / alloc, state, 
     rstore_mk_rev_app m st b (d + u64 base * 4) (nargs - mm)
   )
 
-// while (m < nargs && S.tag(S.bind_body(f)) == T_LAM): the f and m after it
 let rk_beta_lambdas : mut ram -> u64 -> u32 -> u32 -> u32 -> (u32, u32) / alloc, state, diverge, fail escape :=
   | m self f nargs mm -> match mm < nargs with
     | false -> (f, mm)
@@ -2403,7 +2311,6 @@ let rk_beta_lambdas : mut ram -> u64 -> u32 -> u32 -> u32 -> (u32, u32) / alloc,
         )
     )
 
-// ref_tc.cpp:857-860: NONE when the shape is not that of a translation
 let rk_beta_translation : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self body base mm -> (
     let st := self + rk_s;
@@ -2441,7 +2348,6 @@ let rk_beta_translation : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, st
       )
   )
 
-// E RK::whnf_core_cached(E e, bool cheap_rec, bool cheap_proj, bool update_cache)  (ref_tc.cpp:866)
 let {pub} rk_whnf_core_cached : mut ram -> u64 -> u32 -> bool -> bool -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self e cheap_rec cheap_proj update_cache -> (
     stack_enter m;
@@ -2450,7 +2356,6 @@ let {pub} rk_whnf_core_cached : mut ram -> u64 -> u32 -> bool -> bool -> bool ->
     r
   )
 
-// whnf_core_cached behind CHECK_STACK()
 let rk_whnf_core_cached_body : mut ram -> u64 -> u32 -> bool -> bool -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self e cheap_rec cheap_proj update_cache -> (
     rk_tick m self;
@@ -2478,7 +2383,6 @@ let rk_whnf_core_cached_body : mut ram -> u64 -> u32 -> bool -> bool -> bool -> 
       | _ -> rk_whnf_core_cached_find m self e t cheap_rec cheap_proj update_cache
   )
 
-// ref_tc.cpp:880-927: the cache, and the second switch
 let rk_whnf_core_cached_find : mut ram -> u64 -> u32 -> u32 -> bool -> bool -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self e t cheap_rec cheap_proj update_cache -> (
     let st := self + rk_s;
@@ -2525,8 +2429,6 @@ let rk_whnf_core_cached_find : mut ram -> u64 -> u32 -> u32 -> bool -> bool -> b
       | true -> hv
   )
 
-// the case T_APP (ref_tc.cpp:894-917). (true, r): whnf_core_cached returns r at once;
-// (false, r): r goes on to the cache.
 let rk_whnf_core_cached_app : mut ram -> u64 -> u32 -> bool -> bool -> (bool, u32) / alloc, state, diverge, fail escape :=
   | m self e cheap_rec cheap_proj -> (
     let st := self + rk_s;
@@ -2579,7 +2481,6 @@ let rk_whnf_core_cached_app : mut ram -> u64 -> u32 -> bool -> bool -> (bool, u3
       )
   )
 
-// ref_tc.cpp:922-927: remember r under k
 let rk_whnf_core_cached_keep : mut ram -> u64 -> u64 -> u32 -> bool -> bool -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self k r cheap_rec cheap_proj update_cache -> (
     let keep := match update_cache with
@@ -2604,7 +2505,6 @@ let rk_whnf_core_cached_keep : mut ram -> u64 -> u64 -> u32 -> bool -> bool -> b
     r
   )
 
-// const Decl* RK::is_delta(E e)  (ref_tc.cpp:930)
 let {pub} rk_is_delta : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m self e -> (
     let st := self + rk_s;
@@ -2633,7 +2533,6 @@ let {pub} rk_is_delta : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fa
       )
   )
 
-// bool RK::unfold_definition_core(E e, E* out)  (ref_tc.cpp:939)
 let {pub} rk_unfold_definition_core : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self e dst -> (
     let st := self + rk_s;
@@ -2654,7 +2553,6 @@ let {pub} rk_unfold_definition_core : mut ram -> u64 -> u32 -> u64 -> bool / all
       )
   )
 
-// if (len > 0) of unfold_definition_core (ref_tc.cpp:944-964)
 let rk_unfold_definition_core_levels : mut ram -> u64 -> u32 -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self e d len dst -> (
     let st := self + rk_s;
@@ -2701,7 +2599,6 @@ let rk_unfold_definition_core_levels : mut ram -> u64 -> u32 -> u64 -> u32 -> u6
       )
   )
 
-// for (u32 i = 0; i < len; i++) lv[i] = S.const_lvls(e)[1 + i];
 let rk_unfold_definition_core_copy : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self e lv len i -> match i < len with
     | false -> ()
@@ -2712,7 +2609,6 @@ let rk_unfold_definition_core_copy : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 
       rk_unfold_definition_core_copy m self e lv len (i + 1)
     )
 
-// ref_tc.cpp:966-989: no universe levels
 let rk_unfold_definition_core_plain : mut ram -> u64 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self e d dst -> (
     // After unfolding a definition that starts with lets, the next
@@ -2750,7 +2646,6 @@ let rk_unfold_definition_core_plain : mut ram -> u64 -> u32 -> u64 -> u64 -> boo
       )
   )
 
-// the chain of lets (ref_tc.cpp:971-987)
 let rk_unfold_definition_core_lets : mut ram -> u64 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self e d dst -> (
     let st := self + rk_s;
@@ -2778,7 +2673,6 @@ let rk_unfold_definition_core_lets : mut ram -> u64 -> u32 -> u64 -> u64 -> bool
       )
   )
 
-// do { ... } while (node_tag(G.nodes[row].w) == T_LET); the row behind the lets
 let rk_unfold_definition_core_do : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self base row -> (
     let st := self + rk_s;
@@ -2803,7 +2697,6 @@ let rk_unfold_definition_core_do : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, 
       | false -> next_
   )
 
-// bool RK::unfold_definition(E e, E* out, bool cheap)  (ref_tc.cpp:993)
 let {pub} rk_unfold_definition : mut ram -> u64 -> u32 -> u64 -> bool -> bool / alloc, state, diverge, fail escape :=
   | m self e dst cheap -> (
     let st := self + rk_s;
@@ -2841,9 +2734,7 @@ let {pub} rk_unfold_definition : mut ram -> u64 -> u32 -> u64 -> bool -> bool / 
       | false -> rk_unfold_definition_core m self e dst
   )
 
-// ---- Natural number literals.
 
-// bool RK::is_nat_lit_ext(E e)  (ref_tc.cpp:1012)
 let {pub} rk_is_nat_lit_ext : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self e -> (
     let st := self + rk_s;
@@ -2856,8 +2747,6 @@ let {pub} rk_is_nat_lit_ext : mut ram -> u64 -> u32 -> bool / alloc, state, dive
       )
   )
 
-// The value of a literal or of `Nat.zero`.
-// const BN* nat_val(RStore* S, E e)  (ref_tc.cpp:1015)
 let {pub} nat_val : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m st e -> (
     let t := rstore_tag m st e;
@@ -2866,21 +2755,18 @@ let {pub} nat_val : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail e
       | true -> rstore_nat_value m st e (st + rstore_arena)
   )
 
-// *out = x; return true;
 let ref_tc_2_give : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m dst x -> (
     st32 m dst x;
     true
   )
 
-// *out = S.mk_nat_u64(v); return true;
 let rk_reduce_nat_give : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self v dst -> (
     let r := rstore_mk_nat_u64 m (self + rk_s) v;
     ref_tc_2_give m dst r
   )
 
-// *out = b ? C_(Bool_true) : C_(Bool_false); return true;
 let rk_reduce_nat_bool : mut ram -> u64 -> bool -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self b dst -> (
     let r := match b with
@@ -2889,7 +2775,6 @@ let rk_reduce_nat_bool : mut ram -> u64 -> bool -> u64 -> bool / alloc, state, d
     ref_tc_2_give m dst r
   )
 
-// bool RK::reduce_nat(E e, E* out)  (ref_tc.cpp:1020)
 let {pub} rk_reduce_nat : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self e dst -> (
     let st := self + rk_s;
@@ -2905,7 +2790,6 @@ let {pub} rk_reduce_nat : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, d
       )
   )
 
-// if (nargs == 1) of reduce_nat (ref_tc.cpp:1023-1049)
 let rk_reduce_nat_1 : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self e dst -> (
     let st := self + rk_s;
@@ -2950,7 +2834,6 @@ let rk_reduce_nat_1 : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diver
       )
   )
 
-// if (fname == WK.Nat_succ) (ref_tc.cpp:1034-1047)
 let rk_reduce_nat_succ : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self e dst -> (
     let st := self + rk_s;
@@ -2995,8 +2878,6 @@ let rk_reduce_nat_succ : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, di
       )
   )
 
-// the operation that fname names, in the order of the enum of reduce_nat
-// (ref_tc.cpp:1057-1074): ADD 0 .. GET 14, and NONE for none of them
 let rk_reduce_nat_op : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m fname -> (
     let n0 := ld32 m (gv_wk + wellknown_nat_add);
@@ -3033,7 +2914,6 @@ let rk_reduce_nat_op : mut ram -> u32 -> u32 / alloc, state, diverge, fail escap
       | _ -> none_
   )
 
-// nargs == 2 of reduce_nat (ref_tc.cpp:1052-1079)
 let rk_reduce_nat_2 : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self e dst -> (
     let st := self + rk_s;
@@ -3073,7 +2953,6 @@ let rk_reduce_nat_2 : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diver
       )
   )
 
-// if (op == GET) (ref_tc.cpp:1081-1091)
 let rk_reduce_nat_get : mut ram -> u64 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self e arg1 dst -> (
     let st := self + rk_s;
@@ -3110,7 +2989,6 @@ let rk_reduce_nat_get : mut ram -> u64 -> u32 -> u32 -> u64 -> bool / alloc, sta
       )
   )
 
-// ref_tc.cpp:1092-1097: the second argument, and whether both are below 2^64
 let rk_reduce_nat_args : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self e op arg1 dst -> (
     let st := self + rk_s;
@@ -3155,7 +3033,6 @@ let rk_reduce_nat_args : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> bool / al
       )
   )
 
-// the switch on small numbers (ref_tc.cpp:1101-1131): false where C++ breaks
 let rk_reduce_nat_small : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self op a b dst -> match op with
     | 0 -> (   // ADD
@@ -3211,13 +3088,11 @@ let rk_reduce_nat_small : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> bool / a
     )
     | _ -> false
 
-// while (b) { u64 t = a % b; a = b; b = t; }
 let rk_reduce_nat_gcd : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m a b -> match b with
     | 0 -> a
     | _ -> rk_reduce_nat_gcd m b (mod64 a b)
 
-// ref_tc.cpp:1134-1190: with big numbers
 let rk_reduce_nat_big : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self op arg1 arg2 dst -> (
     let st := self + rk_s;
@@ -3267,7 +3142,6 @@ let rk_reduce_nat_big : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> bool / all
     res
   )
 
-// the switch on big numbers (ref_tc.cpp:1139-1183), BEQ and BLE being in the caller
 let rk_reduce_nat_value : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self op v1 v2 -> (
     let ar := self + rk_s + rstore_arena;
@@ -3295,7 +3169,6 @@ let rk_reduce_nat_value : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 / alloc, st
       | _ -> fail (bug m "ref_tc.cpp:1179: nat op")
   )
 
-// case POW
 let rk_reduce_nat_pow : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self v1 v2 -> (
     let fits := bn_fits_u64 m v2;
@@ -3342,7 +3215,6 @@ let rk_reduce_nat_pow : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, dive
     bn_pow m (self + rk_s + rstore_arena) v1 k
   )
 
-// case SHL
 let rk_reduce_nat_shl : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self v1 v2 -> (
     let zero := bn_is_zero m v1;
@@ -3374,12 +3246,6 @@ let rk_reduce_nat_shl : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, dive
       )
   )
 
-// Leave the tail of a concat or set suspended. For List.get, walk only
-// as far as the requested index and fall back on any neutral tail.
-// The only lengths remembered here come from walking a list to nil or
-// from changing an element in one already walked. A neutral tail and
-// an out-of-bounds update have to follow their own definitions.
-// bool RK::reduce_length(E e, E* out)  (ref_tc.cpp:1194)
 let {pub} rk_reduce_length : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self e dst -> (
     let st := self + rk_s;
@@ -3406,7 +3272,6 @@ let {pub} rk_reduce_length : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state
       | false -> rk_reduce_length_walk m self e raw dst raw 0
   )
 
-// ref_tc.cpp:1197-1210: List.length of a List.set of the list last walked
 let rk_reduce_length_set : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self raw dst -> (
     let st := self + rk_s;
@@ -3488,7 +3353,6 @@ let rk_reduce_length_set : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, 
       )
   )
 
-// for (u64 n = 0;; n++) of reduce_length (ref_tc.cpp:1212-1231)
 let rk_reduce_length_walk : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self e raw dst xs n -> (
     let st := self + rk_s;
@@ -3522,7 +3386,6 @@ let rk_reduce_length_walk : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u64 ->
       )
   )
 
-// S.is_const(h, name) && S.const_lvls(h)[0] == 1 && S.get_app_num_args(list) == nargs
 let rk_reduce_length_is : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self h name list nargs -> (
     let st := self + rk_s;
@@ -3541,7 +3404,6 @@ let rk_reduce_length_is : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool / a
       )
   )
 
-// while (n--) r = S.mk_app(C_(Nat_succ), r);
 let rk_reduce_length_succs : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self r n -> match n with
     | 0 -> r

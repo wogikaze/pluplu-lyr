@@ -218,7 +218,6 @@ let {pub} fk_start_over : mut ram -> u64 -> () / alloc, state, diverge, fail esc
 // void FK::reset_open()  (fast_eval.cpp:1230)
 let {pub} fk_reset_open : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
-    genmap_clear m (self + fk_wide_seen);
     st32 m (self + fk_sized_list) 0;
     let t := self + fk_tier + tier_sizeof;
     let st := self + fk_st;
@@ -235,7 +234,6 @@ let {pub} fk_reset_open : mut ram -> u64 -> () / alloc, state, diverge, fail esc
     fk_clear_tier m self t;
     fk_clear_open_caches m self;
     fkm_clear m 1;
-    genmap_clear m (self + fk_unit_like + genmap_sizeof);
     fkm_clear m 2;
     fkm_clear m 3;
     fkm_open_clear m;
@@ -295,8 +293,6 @@ let {pub} fk_reset_session : mut ram -> u64 -> () / alloc, state, diverge, fail 
     htab_clear m (self + fk_bigt);
     htab_clear m (self + fk_strt);
     fkm_clear m 0;
-    genmap_clear m (self + fk_unit_like);
-    genmap_clear m (self + fk_c_major);
     fks_trunc m 0;
     fk_clear_closed_caches m self;
     (match m.fk_fr_used with

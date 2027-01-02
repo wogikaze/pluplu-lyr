@@ -31,6 +31,7 @@ let env.package.fk_cache.(
   fkc_named_get, fkc_shut_get_typ, fkc_shut_get_val, fkc_shut_put_typ, loose_kept, near_from,
 )
 let env.package.fk_frame.(fkf_get, fkf_need, fkf_push1, fkf_push2)
+let env.package.fk_map.(fkm_seen_wide)
 let env.package.fk_val.(val_get_u32, val_get_u64, val_get_w_core, val_get_wa, val_is_value_native, val_set_u32)
 let env.package.globals.(gv_far_list_none, gv_g, gv_no_levels, gv_wk)
 let env.package.lay_base_h.(genmap_sizeof, vec_d)
@@ -672,17 +673,11 @@ let {pub} fk_reads : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail 
 
 // bool FK::seen_wide(u32 row, bool value)  (fast.h:557)
 let {pub} fk_seen_wide : mut ram -> u64 -> u32 -> bool -> bool / alloc, state, diverge, fail escape :=
-  | m self row val_ -> (
-    let top := stack_top m;
-    let seen := stack_alloc m 1;
+  | m _ row val_ -> (
     let bit := match val_ with
       | true -> u64 1
       | false -> u64 0;
-    let p := genmap_slot m (self + fk_wide_seen) (u64 row * 2 + bit) seen;
-    st32 m p 1;
-    let r := ldb m seen;
-    stack_release m top;
-    r
+    fkm_seen_wide m (u64 row * 2 + bit)
   )
 
 // void FK::need_closed(u32 row)  (fast.h:564)

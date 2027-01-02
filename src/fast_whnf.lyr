@@ -52,7 +52,7 @@ let env.package.fk_frame.(
   fkf_alloc, fkf_copy_cells, fkf_copy_val_rest, fkf_get, fkf_push, fkf_push3, fkf_set,
   fks_get, fks_len, fks_pop, fks_push, fks_trunc,
 )
-let env.package.fk_map.(fkm_open_len)
+let env.package.fk_map.(fkm_get, fkm_open_len, fkm_put)
 let env.package.fk_val.(
   val_get_u32, val_get_u64, val_get_w_core, val_get_w_done, val_get_w_pass_a, val_get_wa, val_get_wab, val_get_wdab, val_set_u32,
 )
@@ -303,7 +303,7 @@ let major_induct_of : mut ram -> u32 -> u32 / diverge :=
 let {pub} fk_major_induct : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self rec_ -> (
     let name := decl_get_name m rec_;
-    let (ok_h, hit_v) := genmap_get m (self + fk_c_major) (u64 name);
+    let (ok_h, hit_v) := fkm_get m 6 (u64 name);
     match ok_h with
       | false -> (
         let t0 := decl_get_type m rec_;
@@ -317,7 +317,7 @@ let {pub} fk_major_induct : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge
               | false -> none_
               | true -> major_induct_of m t
           );
-        genmap_put m (self + fk_c_major) (u64 name) r;
+        fkm_put m 6 (u64 name) r;
         r
       )
       | true -> hit_v
@@ -920,7 +920,7 @@ let ind_reduce_major : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> (u32, u32, 
         )
         | false -> (major, jw, ja))
       | 10 -> (match decide_bool ((marks >> 16) = 1) with
-        | true -> (match ldb m (gv_p + prelude_str_expand) with
+        | true -> (match decide_bool ((m.wk_flags & 8) = 8) with
           | true -> (
             let s := fk_string_lit_to_ctor m self major;
             let r := fk_whnf m self s;
@@ -1148,7 +1148,7 @@ let reduce_proj_core_rest : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, 
         match decide_bool (sname = ba) ∧ decide_bool (idx = 0) with
           | false -> 0
           | true -> (
-            let data_ := ldb m (gv_p + prelude_bytes_data);
+            let data_ := decide_bool ((m.wk_flags & 32) = 32);
             match data_ with
               | false -> 0
               | true -> fk_byte_array_lit_data m self c
@@ -1203,7 +1203,7 @@ let {pub} fk_reduce_proj_core : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / all
         match i32_of_u32 format < 32 with
           | true -> (
             // Lean 4.37: the literal as `String.ofList [..]`, then as any structure.
-            let expand := ldb m (gv_p + prelude_str_expand);
+            let expand := decide_bool ((m.wk_flags & 8) = 8);
             match expand with
               | false -> 0
               | true -> (
@@ -1214,8 +1214,8 @@ let {pub} fk_reduce_proj_core : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / all
           )
           | false -> (
             let str_name := ld32 m (gv_wk + wellknown_string);
-            let pstr := ld8 m (gv_p + prelude_str);
-            match decide_bool (sname = str_name) ∧ decide_bool (idx = 0) ∧ decide_bool (pstr = str_ok) with
+            let pstr := (m.wk_flags >> 8) & 255;
+            match decide_bool (sname = str_name) ∧ decide_bool (idx = 0) ∧ decide_bool (pstr = u32 str_ok) with
               | true -> (
                 let s := fk_lit m self c;
                 fk_mk_lit m self v_bytes s

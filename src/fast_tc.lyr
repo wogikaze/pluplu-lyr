@@ -455,15 +455,15 @@ let fast_tc1_infer_nat : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, f
 // if (t == V_STR) ...  (fast_tc.cpp:131-142)
 let fast_tc1_infer_str : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self -> (
-    let str_ := ld8 m (gv_p + prelude_str);
-    (match decide_bool (u32 str_ = u32 str_ok) with
+    let str_ := (m.wk_flags >> 8) & 255;
+    (match decide_bool (str_ = u32 str_ok) with
       | true -> ()
       | false -> (
         let why := lit m "string literal without Lean's String";
         fast_fail m why
       ));
     fast_tc1_need m self wellknown_string;
-    let by_oflist := ldb m (gv_p + prelude_str_by_oflist);
+    let by_oflist := decide_bool ((m.wk_flags & 16) = 16);
     (match by_oflist with
       | true -> (
         fast_tc1_need m self wellknown_string_oflist;
@@ -479,8 +479,8 @@ let fast_tc1_infer_str : mut ram -> u64 -> u32 / alloc, state, diverge, fail esc
 // the rest of infer_lit  (fast_tc.cpp:143-145)
 let fast_tc1_infer_bytes : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self -> (
-    let bytes := ld8 m (gv_p + prelude_bytes);
-    (match decide_bool (u32 bytes = u32 str_ok) with
+    let bytes := (m.wk_flags >> 16) & 255;
+    (match decide_bool (bytes = u32 str_ok) with
       | true -> ()
       | false -> (
         let why := lit m "byte array literal without Lean's ByteArray";
@@ -3688,7 +3688,7 @@ let fk_def_eq_core_string : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, 
     let fm := i32_of_u32 format;
     let expand := match fm < 32 with
       | false -> false
-      | true -> ldb m (gv_p + prelude_str_expand);
+      | true -> decide_bool ((m.wk_flags & 8) = 8);
     let r := match expand with
       | false -> 2
       | true -> (
@@ -4715,18 +4715,17 @@ let {pub} fk_try_string_lit : mut ram -> u64 -> u32 -> u32 -> i32 / alloc, state
 // bool FK::is_unit_like(V t)  (fast_tc.cpp:1517)
 let {pub} fk_is_unit_like : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self t -> (
-    let op := fk_is_open m t;
-    let known_ := match op with
-      | true -> self + fk_unit_like + genmap_sizeof
-      | false -> self + fk_unit_like;
-    let (ok_, h) := genmap_get m known_ (u64 t);
+    let id : u32 := match fk_is_open m t with
+      | true -> 8
+      | false -> 5;
+    let (ok_, h) := fkm_get m id (u64 t);
     match ok_ with
       | false -> (
         let r := fk_is_unit_like_core m self t;
         let v := match r with
           | true -> u32 1
           | false -> u32 0;
-        genmap_put m known_ (u64 t) v;
+        fkm_put m id (u64 t) v;
         r
       )
       | true -> match h with

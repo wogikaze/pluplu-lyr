@@ -275,6 +275,10 @@ let {pub} fkm_get : mut ram -> u32 -> u64 -> (bool, u32) / diverge :=
   | m id key -> match id with
     | 0 -> tbl_get m.fk_gm_c m.fk_gm_meta 0 key
     | 1 -> tbl_get m.fk_gm_o m.fk_gm_meta 4 key
+    | 5 -> tbl_get m.fk_gm_c m.fk_gm_meta 0 (key | (u64 1 << 61))
+    | 6 -> tbl_get m.fk_gm_c m.fk_gm_meta 0 (key | (u64 2 << 61))
+    | 7 -> tbl_get m.fk_gm_c m.fk_gm_meta 0 (key | (u64 3 << 61))
+    | 8 -> tbl_get m.fk_gm_o m.fk_gm_meta 4 (key | (u64 1 << 61))
     | _ -> tbl_get m.fk_gm_d m.fk_gm_meta 8 (tag_key id key)
 
 let {pub} fkm_put : mut ram -> u32 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
@@ -283,8 +287,20 @@ let {pub} fkm_put : mut ram -> u32 -> u64 -> u32 -> () / alloc, state, diverge, 
     let _ := match id with
       | 0 -> tbl_mut m.fk_gm_c m.fk_gm_meta 0 key val_ 0
       | 1 -> tbl_mut m.fk_gm_o m.fk_gm_meta 4 key val_ 0
+      | 5 -> tbl_mut m.fk_gm_c m.fk_gm_meta 0 (key | (u64 1 << 61)) val_ 0
+      | 6 -> tbl_mut m.fk_gm_c m.fk_gm_meta 0 (key | (u64 2 << 61)) val_ 0
+      | 7 -> tbl_mut m.fk_gm_c m.fk_gm_meta 0 (key | (u64 3 << 61)) val_ 0
+      | 8 -> tbl_mut m.fk_gm_o m.fk_gm_meta 4 (key | (u64 1 << 61)) val_ 0
       | _ -> tbl_mut m.fk_gm_d m.fk_gm_meta 8 (tag_key id key) val_ 0;
     ()
+  )
+
+// Returns true if key was already seen in open-tier fk_wide_seen, else inserts and returns false.
+let {pub} fkm_seen_wide : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
+  | m key -> (
+    (match vec.len m.fk_gm_meta < 12 with | true -> push_zeros32 m.fk_gm_meta 12 | false -> ());
+    let old := tbl_mut m.fk_gm_o m.fk_gm_meta 4 (key | (u64 2 << 61)) 1 0;
+    decide_bool (old = 1)
   )
 
 let {pub} fkm_lcount_inc : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=

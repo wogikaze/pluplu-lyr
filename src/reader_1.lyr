@@ -1,4 +1,3 @@
-// Port of pluplu's reader.cpp (lines 40 to 596).
 let env.core.arith.(div)
 let env.core.array.(array, slice, vec)
 let env.core.bool.(bool, decide_bool, false, true)
@@ -78,11 +77,9 @@ let env.package.store_h.(
   row_set_field_cas, row_set_wabc, rows_reset_native,
 )
 
-// void bad()  (reader.cpp:40)
 let {pub} bad : mut ram -> () / alloc, state, diverge, fail escape :=
   | _ -> fail parse_error
 
-// void odd()  (reader.cpp:45)
 let {pub} odd : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> (
     let format := ld32 m (gv_g + store_format);
@@ -95,10 +92,7 @@ let {pub} odd : mut ram -> () / alloc, state, diverge, fail escape :=
       | false -> bad m
   )
 
-// ---------------------------------------------------------------------------
-// UTF-8, as Lean validates it.
 
-// skip ASCII eight bytes at a time  (reader.cpp:59)
 let valid_utf8_skip : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m s n i -> match n < i + 8 with
     | true -> i
@@ -109,7 +103,6 @@ let valid_utf8_skip : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverg
         | _ -> i
     )
 
-// s[j] is a continuation byte: (s[j] & 0xC0) == 0x80
 let valid_utf8_cont : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m s j -> (
     let b := ld8 m (s + j);
@@ -117,7 +110,6 @@ let valid_utf8_cont : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fai
     decide_bool (top2 = 128)
   )
 
-// The arm for two bytes (reader.cpp:64): the length, or 0 for `return false`.
 let valid_utf8_2 : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m s n i c -> match i + 1 < n with
     | false -> 0
@@ -134,7 +126,6 @@ let valid_utf8_2 : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 / alloc, state, di
         )
     )
 
-// r of three bytes (reader.cpp:71)
 let valid_utf8_3_range : mut ram -> u64 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m s i c -> (
     let b1 := ld8 m (s + i + 1);
@@ -162,7 +153,6 @@ let valid_utf8_3 : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 / alloc, state, di
         )
     )
 
-// r of four bytes (reader.cpp:78)
 let valid_utf8_4_range : mut ram -> u64 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m s i c -> (
     let b1 := ld8 m (s + i + 1);
@@ -199,7 +189,6 @@ let valid_utf8_4 : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 / alloc, state, di
         | true -> valid_utf8_4_range m s i c
     )
 
-// the byte at i that is not ASCII: the bytes of its character, or 0
 let valid_utf8_multi : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m s n i c -> match c & 224 with
     | 192 -> valid_utf8_2 m s n i c
@@ -209,7 +198,6 @@ let valid_utf8_multi : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 / alloc, state
         | 240 -> valid_utf8_4 m s n i c
         | _ -> 0
 
-// the loop of valid_utf8, from i
 let valid_utf8_from : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m s n i0 -> match i0 < n with
     | false -> true
@@ -231,17 +219,12 @@ let valid_utf8_from : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diver
         )
     )
 
-// bool valid_utf8(const u8* s, size_t n)  (reader.cpp:55)
 let {pub} valid_utf8 : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m s n -> valid_utf8_from m s n 0
 
-// ---------------------------------------------------------------------------
-// Keys of the format.  The enumerators of Key are the constants kunknown ... kvalue.
 
-// NKEYS = sizeof(KEYS) / sizeof(KEYS[0])  (reader.cpp:125)
 let {pub} nkeys : u64 := 74
 
-// the loop of KeyTable::KeyTable (reader.cpp:136): i-- > 0
 let keytable_ctor_from : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self i0 -> match i0 with
     | 0 -> ()
@@ -258,7 +241,6 @@ let keytable_ctor_from : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fa
       keytable_ctor_from m self i
     )
 
-// void KeyTable::KeyTable()  (reader.cpp:132)
 let {pub} keytable_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     memset m (self + keytable_start) 0 468;
@@ -266,7 +248,6 @@ let {pub} keytable_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail esc
     keytable_ctor_from m self nkeys
   )
 
-// the loop of key_of (reader.cpp:150), from index + 1 = i
 let key_of_from : mut ram -> u64 -> u64 -> u8 -> u8 / alloc, state, diverge, fail escape :=
   | m s n i -> match i with
     | 0 -> kunknown
@@ -283,7 +264,6 @@ let key_of_from : mut ram -> u64 -> u64 -> u8 -> u8 / alloc, state, diverge, fai
         )
     )
 
-// Key key_of(const u8* s, size_t n)  (reader.cpp:146)
 let {pub} key_of : mut ram -> u64 -> u64 -> u8 / alloc, state, diverge, fail escape :=
   | m s n -> match n with
     | 0 -> kunknown
@@ -300,26 +280,15 @@ let {pub} key_of : mut ram -> u64 -> u64 -> u8 / alloc, state, diverge, fail esc
           )
       )
 
-// ---------------------------------------------------------------------------
-// One chunk of the file and the worker that parses it.  PAD (64) is not used here.
 
-// Writes to the store while several threads parse.
 
-// void put_field<unsigned char, unsigned char>(unsigned char* dst, unsigned char v)  (reader.cpp:164)
 let {pub} put_field : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape :=
   | m dst v -> st8 m dst v
 
-// unsigned char get_field<unsigned char>(const unsigned char* src)  (reader.cpp:167)
 let {pub} get_field : mut ram -> u64 -> u8 / alloc, state, diverge, fail escape :=
   | m src -> ld8 m src
 
-// The first row of each class of copies is found through the newest class
-// among those of its parts, whose own first row links to the first class made
-// so, and an application to the second as well. That settles nearly all: a term
-// is mostly the only one to be made of its newest part, and the links of a
-// copied term lie together as its rows do. The others are in a table.
 
-// Native u64 table allocation/zeroing for CopyTable and ListTable
 let r_zero_u64_slice : mut (slice u64) -> u32 -> u32 -> () / state, diverge :=
   | xs i n when (i < 0xfffffff8) ∧ (i + 8 ≤ n) ∧ (i + 8 ≤ slice.len xs) -> (
     simd.store (simd.splat 8 (u64 0)) xs[i..i + 8];
@@ -353,13 +322,11 @@ let r_init_u64_table : mut (vec u64) -> u32 -> () / alloc, state, diverge, fail 
     vec.truncate n xs
   )
 
-// the loop of CopyTable::open (reader.cpp:188)
 let copytable_open_size : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m n least -> match n < least with
     | true -> copytable_open_size m (n << 1) least
     | false -> n
 
-// void CopyTable::open(u64 file_size)  (reader.cpp:186)
 let {pub} copytable_open : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self file_size -> (
     let n := copytable_open_size m 1024 (div file_size 240);
@@ -371,7 +338,6 @@ let {pub} copytable_open : mut ram -> u64 -> u64 -> () / alloc, state, diverge, 
     st64 m (self + copytable_slot) 0
   )
 
-// the loop of ListTable::open (reader.cpp:226)
 let listtable_open_size : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m n least -> match n < least with
     | false -> n
@@ -379,7 +345,6 @@ let listtable_open_size : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, 
       | true -> listtable_open_size m (n << 1) least
       | false -> n
 
-// void ListTable::open(u64 file_size)  (reader.cpp:224)
 let {pub} listtable_open : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self file_size -> (
     let n := listtable_open_size m 256 (div file_size 8192);
@@ -391,7 +356,6 @@ let {pub} listtable_open : mut ram -> u64 -> u64 -> () / alloc, state, diverge, 
     st64 m (self + listtable_slot) 0
   )
 
-// void ListTable::close()  (reader.cpp:230)
 let {pub} listtable_close : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     (match decide_bool (self = gv_g_lists) with
@@ -400,17 +364,13 @@ let {pub} listtable_close : mut ram -> u64 -> () / alloc, state, diverge, fail e
     st64 m (self + listtable_slot) 0
   )
 
-// PLU_DEBUG is not defined: stall and stall_chunk do nothing.
 
-// void stall(bool)  (reader.cpp:267)
 let {pub} stall : mut ram -> bool -> () / alloc, state, diverge, fail escape :=
   | _ _ -> ()
 
-// void stall_chunk(u64)  (reader.cpp:268)
 let {pub} stall_chunk : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | _ _ -> ()
 
-// u32 row_word(u32 id)  (reader.cpp:271)
 let {pub} row_word : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m id -> row_get_w m id
 
@@ -425,7 +385,6 @@ let {pub} mask_of_2 : mut ram -> u32 -> u32 -> u64 / alloc, state, diverge, fail
 
 let {pub} link_middle : u32 := 0x2000000
 
-// u32 newest(u32 a, u32 b)  (reader.cpp:416)
 let {pub} newest_u32 : u32 -> u32 -> u32 :=
   | a b -> match (b ^ 0x80000000) < (a ^ 0x80000000) with
     | true -> a
@@ -434,7 +393,6 @@ let {pub} newest_u32 : u32 -> u32 -> u32 :=
 let {pub} newest : mut ram -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | _ a b -> newest_u32 a b
 
-// Direct native m.nodes helpers (power-of-2 slabs, 2^21 u32s/slab + 5 ghost u32s)
 let rn_get : ref (vec (vec u32)) -> u32 -> u32 -> u32 :=
   | slabs row off -> (
     let idx := (row << 1) + off;
@@ -711,11 +669,6 @@ let copy_of_reg :
         )
     )
 
-// Write what is found out about a row, where there was `was`. The rows that wait
-// for another chunk may be finished by several threads at once. They find the
-// same, but only the first may write it (LATE): a record with this row may be
-// checked as soon as one of them is done, and a kernel reads it then.
-// template <bool LATE> void set_field(u32& dst, u32 was, u32 v), LATE as a parameter
 let {pub} set_field_k : mut ram -> bool -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m late dst was v -> (
     match late with
@@ -728,12 +681,9 @@ let {pub} set_field_k : mut ram -> bool -> u64 -> u32 -> u32 -> () / alloc, stat
       | false -> st32 m dst v
   )
 
-// void set_field<true>(u32* dst, u32 was, u32 v)  (reader.cpp:427)
 let {pub} set_field : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m dst was v -> set_field_k m true dst was v
 
-// The lambda done of finish_row (reader.cpp:453): id is the row, w and hi are
-// what it captures.
 let finish_row_done : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w hi word -> (
     (match hi with
@@ -743,7 +693,6 @@ let finish_row_done : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> bool / allo
     true
   )
 
-// The lambda done_as (reader.cpp:459).  r: the first copy.
 let finish_row_done_as : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w hi word r -> (
     match decide_bool (r = id) with
@@ -757,7 +706,6 @@ let finish_row_done_as : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> b
       )
   )
 
-// case T_BVAR  (reader.cpp:468)
 let finish_row_bvar : mut ram -> bool -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w a -> (
     match a < sup_bits with
@@ -774,7 +722,6 @@ let finish_row_bvar : mut ram -> bool -> u32 -> u32 -> u32 -> bool / alloc, stat
       )
   )
 
-// case T_SORT
 let finish_row_sort : mut ram -> bool -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w a -> (
     let flags := ld64 m (gv_g + store_level_flags);
@@ -789,7 +736,6 @@ let finish_row_sort : mut ram -> bool -> u32 -> u32 -> u32 -> bool / alloc, stat
       )
   )
 
-// the loop over the levels of a constant; (all, any)
 let finish_row_levels : mut ram -> u64 -> u32 -> u8 -> u8 -> (u8, u8) / alloc, state, diverge, fail escape :=
   | m us i all_ any_ -> (
     let count := ld32 m us;
@@ -803,7 +749,6 @@ let finish_row_levels : mut ram -> u64 -> u32 -> u8 -> u8 -> (u8, u8) / alloc, s
       )
   )
 
-// case T_CONST
 let finish_row_const : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w b c -> (
     let us := u64 b | (u64 c << 32);
@@ -818,7 +763,6 @@ let finish_row_const : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> bool / all
       )
   )
 
-// case T_APP, the parts and the first copy
 let finish_row_app_copy : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w a b x y hi at -> (
     let ca := rn_class m.nodes a x;
@@ -830,7 +774,6 @@ let finish_row_app_copy : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> 
     finish_row_done_as m late id w hi at r
   )
 
-// if (UNLIKELY(at >> 31)) of case T_APP
 let finish_row_app_far : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w a b x y -> (
     let at := (x | y) & (f_lparam | 0xFFFFFE00);    // F_LPARAM | MASK
@@ -846,7 +789,6 @@ let finish_row_app_far : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> u
       )
   )
 
-// case T_APP
 let finish_row_app : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w a b -> (
     let x := row_word m a;
@@ -861,7 +803,6 @@ let finish_row_app : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> bool / alloc
       )
   )
 
-// case T_LAM, T_PI with a part that reads beyond the known variables, or not
 let finish_row_binder_vars : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m late id w a b x y mx my -> (
     let flags := (x | y) & f_lparam;
@@ -904,7 +845,6 @@ let finish_row_binder_copy : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 
     finish_row_done_as m late id w hi at r
   )
 
-// case T_LAM: case T_PI
 let finish_row_binder : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w a b -> (
     let x := row_word m a;
@@ -918,7 +858,6 @@ let finish_row_binder : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> bool / al
       )
   )
 
-// case T_LET, the first copy
 let finish_row_let_copy : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w a b mx my mz c hi at -> (
     let x := rn_get m.nodes a 0;
@@ -958,7 +897,6 @@ let finish_row_let_vars : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> 
       )
   )
 
-// case T_LET
 let finish_row_let : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w a b c -> (
     let x := row_word m a;
@@ -975,7 +913,6 @@ let finish_row_let : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> bool 
       )
   )
 
-// case T_PROJ, the first copy
 let finish_row_proj_copy : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w a b c x hi at -> (
     let cc := rn_class m.nodes c x;
@@ -983,7 +920,6 @@ let finish_row_proj_copy : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 ->
     finish_row_done_as m late id w hi at r
   )
 
-// case T_PROJ
 let finish_row_proj : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w a b c -> (
     let x := row_word m c;
@@ -998,7 +934,6 @@ let finish_row_proj : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> bool
       )
   )
 
-// case T_MDATA, the first copy
 let finish_row_mdata_copy : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w a x hi -> (
     let at := x & (f_lparam | 0xFFFFFE00);
@@ -1007,7 +942,6 @@ let finish_row_mdata_copy : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -
     finish_row_done_as m late id w hi at r
   )
 
-// case T_MDATA
 let finish_row_mdata : mut ram -> bool -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w a -> (
     let x := row_word m a;
@@ -1022,9 +956,6 @@ let finish_row_mdata : mut ram -> bool -> u32 -> u32 -> u32 -> bool / alloc, sta
       )
   )
 
-// Finish the row, whose own fields are written: w is the word without its
-// attributes. False if a part is not ready.
-// template <bool LATE> bool finish_row(u32 id, u32 w, u32 a, u32 b, u32 c), LATE as a parameter
 let {pub} finish_row_k : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w a b c -> (
     let tag := w & 15;
@@ -1041,28 +972,17 @@ let {pub} finish_row_k : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> b
       | _ -> finish_row_done m late id w 0 0        // literals
   )
 
-// bool finish_row<false>(u32 id, u32 w, u32 a, u32 b, u32 c)  (reader.cpp:446)
 let {pub} finish_row : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m id w a b c -> finish_row_k m false id w a b c
 
-// template <bool LATE> bool finish_other(...), LATE as a parameter
 let {pub} finish_other_k : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m late id w a b c -> finish_row_k m late id w a b c
 
-// bool finish_other<false>(u32 id, u32 w, u32 a, u32 b, u32 c)  (reader.cpp:560)
 let {pub} finish_other : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m id w a b c -> finish_other_k m false id w a b c
 
-// Four rows of five are applications, most of the others have a binder, and
-// nearly all of both read none of the variables that Row::hi is for. For these
-// everything is written out here, with the store's address and all else in
-// registers.
 
-// The variables of x and y, and those of p and q, lie among each other alike.
-// __BMI2__ is not defined.
 
-// Store::Store(): every default member initialiser of struct Store (store.h:199),
-// in the order of the members. None of the member objects has more to do.
 let store_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     st64 m (self + store_nodes + rows_p) 0;
@@ -1098,7 +1018,6 @@ let store_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
     st64 m (self + store_nlines) 0
   )
 
-// KEYS[i] = {s, k}
 let reader_init_key : mut ram -> u64 -> str -> u8 -> () / alloc, state, diverge, fail escape :=
   | m i s k -> (
     let e := gv_keys + i * keyname_sizeof;
@@ -1107,7 +1026,6 @@ let reader_init_key : mut ram -> u64 -> str -> u8 -> () / alloc, state, diverge,
     st8 m (e + keyname_k) k
   )
 
-// KEYS (reader.cpp:107), part 1
 let reader_init_keys_1 : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> (
     reader_init_key m 0 "all" kall;
@@ -1127,7 +1045,6 @@ let reader_init_keys_1 : mut ram -> () / alloc, state, diverge, fail escape :=
     reader_init_key m 14 "expr" kexpr
   )
 
-// KEYS (reader.cpp:107), part 2
 let reader_init_keys_2 : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> (
     reader_init_key m 15 "fn" kfn;
@@ -1147,7 +1064,6 @@ let reader_init_keys_2 : mut ram -> () / alloc, state, diverge, fail escape :=
     reader_init_key m 29 "isImpredicative" kisimpredicative
   )
 
-// KEYS (reader.cpp:107), part 3
 let reader_init_keys_3 : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> (
     reader_init_key m 30 "isK" kisk;
@@ -1167,7 +1083,6 @@ let reader_init_keys_3 : mut ram -> () / alloc, state, diverge, fail escape :=
     reader_init_key m 44 "nfields" knfields
   )
 
-// KEYS (reader.cpp:107), part 4
 let reader_init_keys_4 : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> (
     reader_init_key m 45 "nondep" knondep;
@@ -1187,7 +1102,6 @@ let reader_init_keys_4 : mut ram -> () / alloc, state, diverge, fail escape :=
     reader_init_key m 59 "regular" kregular
   )
 
-// KEYS (reader.cpp:107), part 5
 let reader_init_keys_5 : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> (
     reader_init_key m 60 "rhs" krhs;
@@ -1206,7 +1120,6 @@ let reader_init_keys_5 : mut ram -> () / alloc, state, diverge, fail escape :=
     reader_init_key m 73 "value" kvalue
   )
 
-// names[i] of name_wellknown (reader.cpp:2826)
 let reader_init_name : mut ram -> u64 -> str -> () / alloc, state, diverge, fail escape :=
   | m i s -> (
     let text := lit m s;
@@ -1292,24 +1205,6 @@ let reader_init_names_4 : mut ram -> () / alloc, state, diverge, fail escape :=
     reader_init_name m 62 "Decidable"
   )
 
-// Called once by main before anything else of reader.cpp is used: the constructors of its
-// global objects, and the first values of its variables that do not start as zero.
-// The variables (notes/pluplu/globals.txt):
-//   gv_g : Store  (reader.cpp:33 G)
-//   gv_wk : WellKnown  (reader.cpp:34 WK)
-//   gv_g_times : Times  (reader.cpp:35 g_times)
-//   gv_keys : const const KeyName[74]  (reader.cpp:107 KEYS)
-//   gv_kt : const KeyTable  (reader.cpp:144 KT)
-//   gv_g_general_only : bool  (reader.cpp:161 g_general_only)
-//   gv_g_copies : CopyTable  (reader.cpp:215 g_copies)
-//   gv_g_lists : ListTable  (reader.cpp:235 g_lists)
-//   gv_g_params : ListTable  (reader.cpp:236 g_params)
-//   gv_g_meanwhile : bool  (reader.cpp:286 g_meanwhile)
-//   gv_g_name_room : u32  (reader.cpp:699 g_name_room)
-//   gv_g_name_index_bad : std::atomic<bool>  (reader.cpp:700 g_name_index_bad)
-//   gv_g_fitted : std::atomic<unsigned int>[3]  (reader.cpp:712 g_fitted)
-//   gv_nat_digits_zero : const const u8[1]  (reader.cpp:1088 nat_digits()::ZERO)
-//   gv_name_wellknown_names : const const const char*[63]  (reader.cpp:2826 name_wellknown()::names)
 let {pub} reader_init : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> (
     // WK has no initialiser; long ready_at_first = -1; the other globals start as zero.
@@ -1328,7 +1223,6 @@ let {pub} reader_init : mut ram -> () / alloc, state, diverge, fail escape :=
     reader_init_names_4 m
   )
 
-// Direct native m.nodes fast path for finish_k / copy_in (issue #45)
 let same_in_fast : ref (vec (vec u32)) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / diverge :=
   | nodes tag q ca cb x y -> (
     let i := q << 1;
@@ -1422,7 +1316,6 @@ let copy_in_fast : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / al
       )
   )
 
-// Fast finish for a single row with late == false (the 99.99% worker_finish_rows path)
 let {pub} finish_fast_one : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m id -> (
     let (kind, a, b) := row_get_wab m id;
@@ -1488,7 +1381,6 @@ let {pub} finish_fast_one : mut ram -> u32 -> bool / alloc, state, diverge, fail
         )
   )
 
-// finish<LATE>(const Rows nodes, u32 id)  (reader.cpp:648), LATE as a value
 let {pub} finish_k : mut ram -> bool -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m false _ id -> finish_fast_one m id
   | m true _ id -> (
@@ -1498,13 +1390,9 @@ let {pub} finish_k : mut ram -> bool -> u64 -> u32 -> bool / alloc, state, diver
       | _ -> true
   )
 
-// bool finish<true>(const Rows nodes, u32 id)  (reader.cpp:648)
-// nodes is the address of a const Rows (passed by value in C++)
 let {pub} finish : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m nodes id -> finish_k m true nodes id
 
-// the loop of finish_list, from i. rest is the lambda of Reader::settle, a block
-// { u32 which; u64 stack at +8 }; it is the only one, so which is not looked at.
 let finish_list_from : mut ram -> u64 -> u32 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m list n rest i -> match i < n with
     | false -> ()
@@ -1522,11 +1410,9 @@ let finish_list_from : mut ram -> u64 -> u32 -> u64 -> u32 -> () / alloc, state,
       finish_list_from m list n rest (i + 1)
     )
 
-// void finish_list<(anonymous namespace)::Reader::settle(Vec<unsigned int>&)::<lambda(u32)> >(const u32* list, u32 n, (anonymous)* rest)  (reader.cpp:667)
 let {pub} finish_list : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m list n rest -> finish_list_from m list n rest 0
 
-// u64 name_key_hash(u32 pre, u32 kind, const u8* s, size_t n, u64 num)  (reader.cpp:683)
 let {pub} name_key_hash : mut ram -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m pre kind s n num_ -> match decide_bool (kind = nk_num) with
     | true -> hash3 m (u64 pre) 0x6e756d num_
@@ -1535,7 +1421,6 @@ let {pub} name_key_hash : mut ram -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 / al
       hash_bytes m s n seed
     )
 
-// u64 name_ent_hash(const NameEnt* en)  (reader.cpp:687)
 let {pub} name_ent_hash : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m en -> (
     let (w0, w1) := ld64x2 m en;
@@ -1550,11 +1435,9 @@ let {pub} name_ent_hash : mut ram -> u64 -> u64 / alloc, state, diverge, fail es
       )
   )
 
-// u64 name_mark(u64 h, u32 id)  (reader.cpp:690)
 let {pub} name_mark : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m h id -> (((h >> 32) << 32) | u64 (id + 1))
 
-// bool name_ent_eq(const NameEnt* x, const NameEnt* y)  (reader.cpp:691)
 let {pub} name_ent_eq : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m x y -> (
     let (xw0, xw1) := ld64x2 m x;
@@ -1575,7 +1458,6 @@ let {pub} name_ent_eq : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, f
       )
   )
 
-// void Chunk::Chunk()  (reader.cpp:714)
 let {pub} chunk_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     // known[3] = {false}, first[3], next[3], pend[3], from[3], upto: all zero
@@ -1598,7 +1480,6 @@ let {pub} chunk_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape
     stb m (self + chunk_quot) false
   )
 
-// void Chunk::~Chunk()  (reader.cpp:714)
 let {pub} chunk_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     vec_dtor m (self + chunk_late);
@@ -1609,7 +1490,6 @@ let {pub} chunk_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escape
     vec_dtor m (self + chunk_decls)
   )
 
-// void Worker::Worker()  (reader.cpp:801)
 let {pub} worker_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     arena_ctor m (self + worker_arena) 1048576;   // (size_t)1 << 20
@@ -1638,14 +1518,12 @@ let {pub} worker_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escap
     stb m (self + worker_in_header) false
   )
 
-// u32 Worker::cap(int kind)  (reader.cpp:817)
 let {pub} worker_cap : mut ram -> u64 -> i32 -> u32 / alloc, state, diverge, fail escape :=
   | m self kind -> match kind with
     | 0 -> ld32 m (gv_g + store_name_cap)
     | 1 -> ld32 m (gv_g + store_level_cap)
     | _ -> ld32 m (gv_g + store_node_cap)
 
-// void Worker::beyond(int kind)  (reader.cpp:821)
 let {pub} worker_beyond : mut ram -> u64 -> i32 -> () / alloc, state, diverge, fail escape :=
   | m self kind -> (
     (match kind with
@@ -1662,7 +1540,6 @@ let {pub} worker_beyond : mut ram -> u64 -> i32 -> () / alloc, state, diverge, f
     fail parse_error
   )
 
-// void Worker::ref(int kind, u64 id)  (reader.cpp:825)
 let {pub} worker_ref : mut ram -> u64 -> i32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self kind id -> (
     let ck := ld64 m (self + worker_ck);
@@ -1672,7 +1549,6 @@ let {pub} worker_ref : mut ram -> u64 -> i32 -> u64 -> () / alloc, state, diverg
       | false -> worker_ref_slow m self kind id
   )
 
-// void Worker::ref_slow(int kind, u64 id)  (reader.cpp:829)
 let {pub} worker_ref_slow : mut ram -> u64 -> i32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self kind id -> (
     let ck := ld64 m (self + worker_ck);
@@ -1691,7 +1567,6 @@ let {pub} worker_ref_slow : mut ram -> u64 -> i32 -> u64 -> () / alloc, state, d
       | false -> ()
   )
 
-// define's "id == next" branch  (reader.cpp:836-838)
 let worker_define_next : mut ram -> u64 -> i32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self kind id -> (
     let room := match kind with
@@ -1704,7 +1579,6 @@ let worker_define_next : mut ram -> u64 -> i32 -> u64 -> () / alloc, state, dive
     st32 m (ck + chunk_next + u64 (u32_of_i32 kind) * 4) (u32 (id & 0xffffffff) + 1)
   )
 
-// void Worker::define(int kind, u64 id)  (reader.cpp:834)
 let {pub} worker_define : mut ram -> u64 -> i32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self kind id -> (
     let ck := ld64 m (self + worker_ck);
@@ -1721,7 +1595,6 @@ let {pub} worker_define : mut ram -> u64 -> i32 -> u64 -> () / alloc, state, div
       | false -> worker_define_slow m self kind id
   )
 
-// void Worker::more(int kind, u64 id)  (reader.cpp:842)
 let {pub} worker_more : mut ram -> u64 -> i32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self kind id -> (
     let most := worker_cap m self kind;
@@ -1735,7 +1608,6 @@ let {pub} worker_more : mut ram -> u64 -> i32 -> u64 -> () / alloc, state, diver
       | false -> fail parse_error   // it is another chunk's
   )
 
-// define_slow's branch on the kind  (reader.cpp:853-859)
 let worker_define_first : mut ram -> u64 -> i32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self 2 id -> (
     st32 m (self + worker_unfinished) (u32 (id & 0xffffffff));
@@ -1751,7 +1623,6 @@ let worker_define_first : mut ram -> u64 -> i32 -> u64 -> () / alloc, state, div
       | false -> ()
   )
 
-// void Worker::define_slow(int kind, u64 id)  (reader.cpp:847)
 let {pub} worker_define_slow : mut ram -> u64 -> i32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self kind id -> (
     let ck := ld64 m (self + worker_ck);
@@ -1775,7 +1646,6 @@ let {pub} worker_define_slow : mut ram -> u64 -> i32 -> u64 -> () / alloc, state
     st32 m (ck + chunk_next + k * 4) (u32 (id & 0xffffffff) + 1)
   )
 
-// const u32* Worker::keep_list(const u32* v, size_t n)  (reader.cpp:881)
 let {pub} worker_keep_list : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self v n -> match n with
     | 0 -> (
@@ -1796,7 +1666,6 @@ let {pub} worker_keep_list : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state,
       p
     )
 
-// Fast 1-element list allocation (avoids worker_list roundtrip)
 let {pub} worker_keep_list_1 : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m self u0 -> (
     let p := arena_alloc m (self + worker_arena) 8;
@@ -1804,7 +1673,6 @@ let {pub} worker_keep_list_1 : mut ram -> u64 -> u32 -> u64 / alloc, state, dive
     p
   )
 
-// keep_once's first loop: the hash of the list
 let worker_keep_once_hash : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m us n i h -> match i < n with
     | false -> h
@@ -1814,7 +1682,6 @@ let worker_keep_once_hash : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, 
       worker_keep_once_hash m us n (i + 1) (h1 ^ (h1 >> 32))
     )
 
-// Native listtable helpers (is_lists=true -> m.lists_tab, false -> m.params_tab)
 let lt_get : mut ram -> bool -> u32 -> u64 :=
   | m true i when i < vec.len m.lists_tab -> m.lists_tab[i]
   | m false i when i < vec.len m.params_tab -> m.params_tab[i]
@@ -1825,7 +1692,6 @@ let lt_set : mut ram -> bool -> u32 -> u64 -> () / state :=
   | m false i v when i < vec.len m.params_tab -> (m.params_tab[i] := v;)
   | _ _ _ _ -> ()
 
-// keep_once's second loop, from k; own is 0 until a copy of the list is made
 let worker_keep_once_try : mut ram -> u64 -> bool -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self is_lists mask us n h k own -> match k < listtable_tries with
     | false -> (match own with
@@ -1845,7 +1711,6 @@ let worker_keep_once_try : mut ram -> u64 -> bool -> u64 -> u64 -> u64 -> u64 ->
         | _ -> worker_keep_once_same m self is_lists mask us n h k own p
     )
 
-// the comparison with the list p in the slot  (reader.cpp:899)
 let worker_keep_once_same : mut ram -> u64 -> bool -> u64 -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self is_lists mask us n h k own p -> (
     let count := ld32 m p;
@@ -1869,7 +1734,6 @@ let worker_keep_once_same : mut ram -> u64 -> bool -> u64 -> u64 -> u64 -> u64 -
       | false -> worker_keep_once_try m self is_lists mask us n h (k + 1) own
   )
 
-// const u32* Worker::keep_once(const ListTable* table, const u32* us, size_t n)  (reader.cpp:889)
 let {pub} worker_keep_once : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self table us n -> (
     let h := worker_keep_once_hash m us n 0 n;
@@ -1878,7 +1742,6 @@ let {pub} worker_keep_once : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc,
     worker_keep_once_try m self is_lists mask us n h 0 0
   )
 
-// Fast register-only keep_once for n == 0
 let worker_keep_once_0_try : mut ram -> u64 -> bool -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m self is_lists mask k -> match k < listtable_tries with
     | false -> (
@@ -1908,7 +1771,6 @@ let {pub} worker_keep_once_0 : mut ram -> u64 -> u64 -> u64 / alloc, state, dive
     worker_keep_once_0_try m self is_lists mask 0
   )
 
-// Fast register-only keep_once for n == 1
 let worker_keep_once_1_try : mut ram -> u64 -> bool -> u64 -> u64 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m self is_lists mask want h k -> match k < listtable_tries with
     | false -> (
@@ -1943,7 +1805,6 @@ let {pub} worker_keep_once_1 : mut ram -> u64 -> u64 -> u32 -> u64 / alloc, stat
     worker_keep_once_1_try m self is_lists mask (1 | (u64 u0 << 32)) h 0
   )
 
-// Fast register-only keep_once for n == 2
 let worker_keep_once_2_try : mut ram -> u64 -> bool -> u64 -> u64 -> u32 -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m self is_lists mask w0 u1 h k -> match k < listtable_tries with
     | false -> (
@@ -1986,7 +1847,6 @@ let {pub} worker_keep_once_2 : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 / allo
     worker_keep_once_2_try m self is_lists mask (2 | (u64 u0 << 32)) u1 h 0
   )
 
-// const Str* Worker::keep_str(const u8* s, size_t n)  (reader.cpp:904)
 let {pub} worker_keep_str : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self s n -> (
     (match 0x3FFFFFFF < n with
@@ -2003,7 +1863,6 @@ let {pub} worker_keep_str : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, 
     p
   )
 
-// Pack up to 4 bytes from native m.t[off ..] into low 32 bits (rest zero)
 let pack_t_4 : ref (vec u8) -> u32 -> u32 -> u64 :=
   | t off n when (off < 0xfffffffc) ∧ (off + 3 < vec.len t) -> (match n with
     | 0 -> 0
@@ -2013,7 +1872,6 @@ let pack_t_4 : ref (vec u8) -> u32 -> u32 -> u64 :=
     | _ -> (u64 t[off] | (u64 t[off + 1] << 8) | (u64 t[off + 2] << 16) | (u64 t[off + 3] << 24)))
   | _ _ _ -> 0
 
-// Pack 1..7 bytes from native m.t[off ..] into low bits (rest zero)
 let pack_t_tail : ref (vec u8) -> u32 -> u32 -> u64 :=
   | t off n when (off < 0xfffffff8) ∧ (off + 6 < vec.len t) -> (match n with
     | 0 -> 0
@@ -2038,7 +1896,6 @@ let copy_t_words : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, f
   )
   | m dst off rem -> st64 m dst (pack_t_tail m.t off rem)
 
-// Native m.t file-offset variant of worker_keep_str
 let {pub} worker_keep_str_file : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self off n -> (
     (match 0x3FFFFFFF < n with
@@ -2058,7 +1915,6 @@ let {pub} worker_keep_str_file : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, st
     p
   )
 
-// void Worker::put(u64 ie, u32 w, u32 a, u32 b, u32 c)  (reader.cpp:918)
 let {pub} worker_put : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self ie w a b c -> (
     worker_define m self 2 ie;
@@ -2077,7 +1933,6 @@ let {pub} worker_put : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> () /
       )
   )
 
-// the loop of finish_rows, from row  (reader.cpp:937-939)
 let worker_finish_rows_from : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m ck row_ limit -> match row_ < limit with
     | false -> ()
@@ -2091,7 +1946,6 @@ let worker_finish_rows_from : mut ram -> u64 -> u32 -> u32 -> () / alloc, state,
       worker_finish_rows_from m ck (row_ + 3) limit
     )
 
-// void Worker::finish_rows()  (reader.cpp:932)
 let {pub} worker_finish_rows : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let nfresh := ld32 m (self + worker_nfresh);
@@ -2118,12 +1972,10 @@ let {pub} worker_finish_rows : mut ram -> u64 -> () / alloc, state, diverge, fai
       )
   )
 
-// put_parts' "if (...) a = row_at(a)": whether the part is a row, for a, b and c
 let worker_put_parts_row : mut ram -> bool -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m true x -> row_at m x
   | m false x -> x
 
-// void Worker::put_parts(u64 ie, u32 tag, u32 flags, u32 a, u32 b, u32 c)  (reader.cpp:943)
 let {pub} worker_put_parts : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self ie tag flags a b c -> (
     let binder := match true with
@@ -2144,11 +1996,9 @@ let {pub} worker_put_parts : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -
     worker_put m self ie (tag | flags) a1 b1 c1
   )
 
-// void Worker::put_ptr(u64 ie, u32 w, void* p, u32 c)  (reader.cpp:950)
 let {pub} worker_put_ptr : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self ie w p c -> worker_put m self ie w (u32 (p & 0xffffffff)) (u32 (p >> 32)) c
 
-// void Worker::put_const(u64 ie, u32 name, const u32* us, size_t n)  (reader.cpp:954)
 let {pub} worker_put_const : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self ie name us n -> (
     let l := match n with
@@ -2159,7 +2009,6 @@ let {pub} worker_put_const : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / 
     vec_push64 m (ck + chunk_crefs) ((ie << 32) | u64 name)
   )
 
-// for (i...) v = v * 10 + (u64)(digits[i] - '0');  (reader.cpp:965, 1028)
 let worker_decimal : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m digits n i v -> match i < n with
     | false -> v
@@ -2168,7 +2017,6 @@ let worker_decimal : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / alloc, state, 
       worker_decimal m digits n (i + 1) (v * 10 + (u64 d - 48))
     )
 
-// while (n > 1 && *digits == '0') { digits++; n--; }  (reader.cpp:962)
 let worker_skip_zeros : mut ram -> u64 -> u64 -> (u64, u64) / alloc, state, diverge, fail escape :=
   | m digits n -> match 1 < n with
     | false -> (digits, n)
@@ -2179,7 +2027,6 @@ let worker_skip_zeros : mut ram -> u64 -> u64 -> (u64, u64) / alloc, state, dive
         | _ -> (digits, n)
     )
 
-// put_nat for more than 19 digits  (reader.cpp:969-975)
 let worker_put_nat_big : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self ie digits n -> (
     let b := bn_from_decimal m (self + worker_arena) digits n;
@@ -2192,7 +2039,6 @@ let worker_put_nat_big : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, stat
       | false -> worker_put_ptr m self ie (t_nat | f_x) b 0
   )
 
-// void Worker::put_nat(u64 ie, const u8* digits, size_t n)  (reader.cpp:960)
 let {pub} worker_put_nat : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self ie digits n -> (
     let ck := ld64 m (self + worker_ck);
@@ -2221,7 +2067,6 @@ let worker_decimal_file : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 / diverge :
       worker_decimal_file m off n (i + 1) (v * 10 + d)
     )
 
-// Native m.t file-offset variant of worker_put_nat
 let {pub} worker_put_nat_file : mut ram -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self ie off n -> (
     let ck := ld64 m (self + worker_ck);
@@ -2241,7 +2086,6 @@ let {pub} worker_put_nat_file : mut ram -> u64 -> u64 -> u64 -> u64 -> () / allo
       )
   )
 
-// void Worker::index_later(u32 id, u64 h)  (reader.cpp:986)
 let {pub} worker_index_later : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self id h -> (
     let room := ld32 m gv_g_name_room;
@@ -2260,10 +2104,8 @@ let {pub} worker_index_later : mut ram -> u64 -> u32 -> u64 -> () / alloc, state
       )
   )
 
-// PLU_NAME_TRIES  (reader.cpp:701): no file that Lean writes needs as many
 let worker_name_tries : u32 := 16384
 
-// the loop over the places of one name, from i  (reader.cpp:997-1007)
 let worker_index_place : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self mask id h i tries -> (
     let slot := i & mask;
@@ -2347,7 +2189,6 @@ let {pub} worker_store_name_str_t : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -
       )
   )
 
-// Store name entry after ref/define are checked; skip hashing when id >= g_name_room.
 let {pub} worker_store_name_str : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self id pre s n -> (
     let names := ld64 m (gv_g + store_names);
@@ -2364,7 +2205,6 @@ let {pub} worker_store_name_str : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> 
       )
   )
 
-// void Worker::put_name(u64 in, u32 pre, const u8* s, size_t n)  (reader.cpp:1011)
 let {pub} worker_put_name : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self in_ pre s n -> (
     (match 0x3FFFFFFF < n with
@@ -2378,7 +2218,6 @@ let {pub} worker_put_name : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / a
     worker_store_name_str m self (u32 (in_ & 0xffffffff)) pre s n
   )
 
-// put_name_num for more than 19 digits  (reader.cpp:1032-1035); e is the NameEnt
 let worker_put_name_big : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self e in_ pre digits n -> (
     let k := worker_keep_str m self digits n;
@@ -2395,7 +2234,6 @@ let worker_put_name_big : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 -> (
       )
   )
 
-// void Worker::put_name_num(u64 in, u32 pre, const u8* digits, size_t n)  (reader.cpp:1021)
 let {pub} worker_put_name_num : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self in_ pre digits n -> (
     worker_ref m self 0 (u64 pre);
@@ -2420,7 +2258,6 @@ let {pub} worker_put_name_num : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> ()
       | false -> worker_put_name_big m self e in_ pre digits n
   )
 
-// Store numeric name from native m.t after ref/define are checked
 let {pub} worker_store_name_num_file : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self id pre off n -> (
     let names := ld64 m (gv_g + store_names);
@@ -2454,7 +2291,6 @@ let {pub} worker_store_name_num_file : mut ram -> u64 -> u32 -> u32 -> u64 -> u6
       )
   )
 
-// Native m.t file-offset variant of worker_put_name_num
 let {pub} worker_put_name_num_file : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self in_ pre off n -> (
     worker_ref m self 0 (u64 pre);
@@ -2462,7 +2298,6 @@ let {pub} worker_put_name_num_file : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 
     worker_store_name_num_file m self (u32 (in_ & 0xffffffff)) pre off n
   )
 
-// void Worker::put_level(u64 il, u32 kind, u32 a, u32 b)  (reader.cpp:1039)
 let {pub} worker_put_level : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self il kind a b -> (
     worker_define m self 1 il;
@@ -2476,7 +2311,6 @@ let {pub} worker_put_level : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> () / 
     st8 m (flags + il) attrs
   )
 
-// level_attrs of L_MAX and L_IMAX  (reader.cpp:1052-1053)
 let worker_level_attrs_two : mut ram -> u32 -> u32 -> u8 / alloc, state, diverge, fail escape :=
   | m a b -> (
     let flags := ld64 m (gv_g + store_level_flags);
@@ -2487,7 +2321,6 @@ let worker_level_attrs_two : mut ram -> u32 -> u32 -> u8 / alloc, state, diverge
       | _ -> (x | y)
   )
 
-// u8 Worker::level_attrs(u32 kind, u32 a, u32 b)  (reader.cpp:1048)
 let {pub} worker_level_attrs : mut ram -> u32 -> u32 -> u32 -> u8 / alloc, state, diverge, fail escape :=
   | m kind a b -> match kind with
     | 1 -> (   // L_SUCC
@@ -2499,7 +2332,6 @@ let {pub} worker_level_attrs : mut ram -> u32 -> u32 -> u32 -> u8 / alloc, state
     | 4 -> (lv_param | lv_ready)          // L_PARAM
     | _ -> lv_ready
 
-// u8 Worker::at()  (reader.cpp:1076)
 let {pub} worker_at : mut ram -> u64 -> u8 / alloc, state, diverge, fail escape :=
   | m self -> (
     let p := ld64 m (self + worker_p);
@@ -2521,7 +2353,6 @@ let worker_ws_loop : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail 
         | _ -> p
     )
 
-// void Worker::ws()  (reader.cpp:1077)
 let {pub} worker_ws : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let p := ld64 m (self + worker_p);
@@ -2532,7 +2363,6 @@ let {pub} worker_ws : mut ram -> u64 -> () / alloc, state, diverge, fail escape 
       | false -> st64 m (self + worker_p) p2
   )
 
-// void Worker::expect(u8 c)  (reader.cpp:1080)
 let {pub} worker_expect : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape :=
   | m self c -> (
     let p := ld64 m (self + worker_p);
@@ -2547,7 +2377,6 @@ let {pub} worker_expect : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fa
       )
   )
 
-// c >= '0' && c <= '9'
 let worker_is_digit : mut ram -> u8 -> bool / alloc, state, diverge, fail escape :=
   | m c -> match (u32 c - 48) < 10 with
     | true -> true
@@ -2563,7 +2392,6 @@ let worker_skip_digits_loop : mut ram -> u64 -> u64 -> u64 / alloc, state, diver
         | true -> worker_skip_digits_loop m (p + 1) e
     )
 
-// while (p < e && *p >= '0' && *p <= '9') p++;
 let worker_skip_digits : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let p := ld64 m (self + worker_p);
@@ -2574,7 +2402,6 @@ let worker_skip_digits : mut ram -> u64 -> () / alloc, state, diverge, fail esca
       | false -> st64 m (self + worker_p) p2
   )
 
-// p + 2 < e && p[2] is a digit
 let worker_digit_after_zero : mut ram -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m p e -> match p + 2 < e with
     | false -> false
@@ -2583,7 +2410,6 @@ let worker_digit_after_zero : mut ram -> u64 -> u64 -> bool / alloc, state, dive
       worker_is_digit m c
     )
 
-// the '-' branch of nat_digits  (reader.cpp:1090-1097): only "-0"
 let worker_minus_zero : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self ds dn -> (
     let p := ld64 m (self + worker_p);
@@ -2611,7 +2437,6 @@ let worker_minus_zero : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diver
       | false -> fail parse_error
   )
 
-// '.', 'e' and 'E' after the digits
 let worker_odd_after_digits : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let c := worker_at m self;
@@ -2622,7 +2447,6 @@ let worker_odd_after_digits : mut ram -> u64 -> () / alloc, state, diverge, fail
       | _ -> ()
   )
 
-// nat_digits without a '-'  (reader.cpp:1098-1104)
 let worker_plain_digits : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self ds dn -> (
     let s := ld64 m (self + worker_p);
@@ -2646,7 +2470,6 @@ let worker_plain_digits : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, div
     st64 m dn (after - s)
   )
 
-// void Worker::nat_digits(const u8** ds, size_t* dn)  (reader.cpp:1087)
 let {pub} worker_nat_digits : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self ds dn -> (
     let c := worker_at m self;
@@ -2678,7 +2501,6 @@ let worker_nat_scan : mut ram -> u64 -> u64 -> u64 -> u64 -> (u64, u64) / alloc,
         )
     )
 
-// u64 Worker::nat()  (reader.cpp:1107) — register-only, zero stack_alloc
 let {pub} worker_nat : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self -> (
     let p := ld64 m (self + worker_p);
@@ -2736,7 +2558,6 @@ let {pub} worker_nat : mut ram -> u64 -> u64 / alloc, state, diverge, fail escap
       )
   )
 
-// u32 Worker::nat32()  (reader.cpp:1116)
 let {pub} worker_nat32 : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self -> (
     let v := worker_nat m self;
@@ -2763,7 +2584,6 @@ let worker_nat_mod32_scan : mut ram -> u64 -> u64 -> u32 -> (u64, u32) / alloc, 
         | true -> worker_nat_mod32_scan m (p + 1) e (v * 10 + d)
     )
 
-// u32 Worker::nat_mod32()  (reader.cpp:1120) — register-only, zero stack_alloc
 let {pub} worker_nat_mod32 : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self -> (
     let p := ld64 m (self + worker_p);
@@ -2821,7 +2641,6 @@ let {pub} worker_nat_mod32 : mut ram -> u64 -> u32 / alloc, state, diverge, fail
       )
   )
 
-// u32 Worker::idref(int kind)  (reader.cpp:1128)
 let {pub} worker_idref : mut ram -> u64 -> i32 -> u32 / alloc, state, diverge, fail escape :=
   | m self kind -> (
     let v := worker_nat m self;
@@ -2829,7 +2648,6 @@ let {pub} worker_idref : mut ram -> u64 -> i32 -> u32 / alloc, state, diverge, f
     u32 (v & 0xffffffff)
   )
 
-// if (e - p >= n && memcmp(p, word, n) == 0) { p += n; ... }
 let worker_boolean_word : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self word n -> (
     let p := ld64 m (self + worker_p);
@@ -2848,7 +2666,6 @@ let worker_boolean_word : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, d
       )
   )
 
-// bool Worker::boolean()  (reader.cpp:1133)
 let {pub} worker_boolean : mut ram -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self -> (
     let yes_word := lit m "true";
@@ -2886,14 +2703,12 @@ let worker_str_close_loop : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge
         | false -> worker_str_close_loop m (s + 1) e)
   )
 
-// const u8* Worker::str_close(const u8* s)  (reader.cpp:1140)
 let {pub} worker_str_close : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self s -> (
     let e := ld64 m (self + worker_e);
     worker_str_close_loop m s e
   )
 
-// int Worker::hexval(u8 c)  (reader.cpp:1154)
 let {pub} worker_hexval : mut ram -> u8 -> i32 / alloc, state, diverge, fail escape :=
   | m c -> match true with
     | _ when (48 ≤ c) ∧ (c ≤ 57) -> i32_of_u32 (u32 c - 48)
@@ -2901,7 +2716,6 @@ let {pub} worker_hexval : mut ram -> u8 -> i32 / alloc, state, diverge, fail esc
     | _ when (65 ≤ c) ∧ (c ≤ 70) -> i32_of_u32 (u32 c - 65 + 10)
     | _ -> 0 - 1
 
-// the loop of hex4, from i
 let worker_hex4_from : mut ram -> u64 -> u64 -> i32 -> i32 / alloc, state, diverge, fail escape :=
   | m s i v -> match i < 4 with
     | false -> v
@@ -2913,7 +2727,6 @@ let worker_hex4_from : mut ram -> u64 -> u64 -> i32 -> i32 / alloc, state, diver
         | false -> worker_hex4_from m s (i + 1) (v * 16 + h)
     )
 
-// int Worker::hex4(const u8* s, const u8* lim)  (reader.cpp:1160)
 let {pub} worker_hex4 : mut ram -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
   | m s lim -> (
     let room := i64_of_u64 (lim - s);
@@ -2922,11 +2735,9 @@ let {pub} worker_hex4 : mut ram -> u64 -> u64 -> i32 / alloc, state, diverge, fa
       | false -> worker_hex4_from m s 0 0
   )
 
-// sbuf.push((u8)x)
 let worker_push_byte : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self x -> vec_push8 m (self + worker_sbuf) (u8 (x & 0xff))
 
-// void Worker::push_utf8(u32 c)  (reader.cpp:1170)
 let {pub} worker_push_utf8 : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self c when c < 0x80 -> worker_push_byte m self c
   | m self c when c < 0x800 -> (
@@ -2945,9 +2756,7 @@ let {pub} worker_push_utf8 : mut ram -> u64 -> u32 -> () / alloc, state, diverge
     worker_push_byte m self (0x80 | (c & 0x3F))
   )
 
-// The steps of unescape give where the body goes on, or 0 for "return false".
 
-// the second half of a surrogate pair, u being the first  (reader.cpp:1205-1210)
 let worker_unescape_pair : mut ram -> u64 -> u64 -> u64 -> i32 -> u64 / alloc, state, diverge, fail escape :=
   | m self s t u -> (
     let room := i64_of_u64 (t - s);
@@ -2978,7 +2787,6 @@ let worker_unescape_pair : mut ram -> u64 -> u64 -> u64 -> i32 -> u64 / alloc, s
     s + 12
   )
 
-// d == 'u'  (reader.cpp:1196-1213)
 let worker_unescape_u : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self s t -> (
     let u := worker_hex4 m (s + 2) t;
@@ -3004,7 +2812,6 @@ let worker_unescape_u : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, dive
       )
   )
 
-// the other escapes  (reader.cpp:1214-1230)
 let worker_unescape_char : mut ram -> u64 -> u64 -> u8 -> u64 / alloc, state, diverge, fail escape :=
   | m self s d -> (
     let c : u32 := match d with
@@ -3025,7 +2832,6 @@ let worker_unescape_char : mut ram -> u64 -> u64 -> u8 -> u64 / alloc, state, di
       )
   )
 
-// an escape at s  (reader.cpp:1193-1230)
 let worker_unescape_escape : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self s t -> match s + 1 < t with
     | false -> 0
@@ -3036,7 +2842,6 @@ let worker_unescape_escape : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state,
         | _ -> worker_unescape_char m self s d
     )
 
-// while (k < t && *k != '\\') k++;
 let worker_find_backslash : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m k t -> match k < t with
     | false -> k
@@ -3047,7 +2852,6 @@ let worker_find_backslash : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge
         | _ -> worker_find_backslash m (k + 1) t
     )
 
-// a run of bytes without escapes at s  (reader.cpp:1232-1236)
 let worker_unescape_run : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self s t -> (
     let k := worker_find_backslash m (s + 1) t;
@@ -3060,7 +2864,6 @@ let worker_unescape_run : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, di
       )
   )
 
-// the loop of unescape, at s
 let worker_unescape_from : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self s t -> match s < t with
     | false -> true
@@ -3074,25 +2877,19 @@ let worker_unescape_from : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, 
         | _ -> worker_unescape_from m self after t
     )
 
-// bool Worker::unescape(const u8* s, const u8* t)  (reader.cpp:1189)
 let {pub} worker_unescape : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m self s t -> (
     vec_clear m (self + worker_sbuf);
     worker_unescape_from m self s t
   )
 
-// Port of pluplu's reader.cpp (lines 1237 to 1800).
-// members() and elements() are templates: their lambdas are numbered closure blocks (worker_members_call,
-// worker_elements_call), and worker_members_next / worker_elements_next are the steps of their loops.
 
-// p += k
 let worker_advance : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self k -> (
     let p := ld64 m (self + worker_p);
     st64 m (self + worker_p) (p + k)
   )
 
-// void Worker::string(const u8** s, size_t* n)  (reader.cpp:1237)
 let {pub} worker_string : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self s n -> (
     let c := worker_at m self;
@@ -3109,7 +2906,6 @@ let {pub} worker_string : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, div
       | _ -> worker_string_escaped m self b t s n
   )
 
-// string(), reader.cpp:1242-1245: there are escapes
 let worker_string_escaped : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self b t s n -> (
     let good := worker_unescape m self b t;
@@ -3125,7 +2921,6 @@ let worker_string_escaped : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / a
     st64 m n (u64 len)
   )
 
-// string(), reader.cpp:1246-1249: no escapes
 let worker_string_plain : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self b t s n -> (
     let good := valid_utf8 m b (t - b);
@@ -3136,7 +2931,6 @@ let worker_string_plain : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / all
     st64 m n (t - b)
   )
 
-// bool Worker::string_is(const u8* s, size_t n, const char* lit)  (reader.cpp:1252)
 let {pub} worker_string_is : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
   | m _ s n text -> (
     let l := strlen m text;
@@ -3148,7 +2942,6 @@ let {pub} worker_string_is : mut ram -> u64 -> u64 -> u64 -> u64 -> bool / alloc
       )
   )
 
-// Key Worker::key()  (reader.cpp:1259)
 let {pub} worker_key : mut ram -> u64 -> u8 / alloc, state, diverge, fail escape :=
   | m self -> (
     let p := ld64 m (self + worker_p);
@@ -3183,7 +2976,6 @@ let {pub} worker_key : mut ram -> u64 -> u8 / alloc, state, diverge, fail escape
     k
   )
 
-// key() and hints(): an unknown key with a backslash is decoded and looked up again; 0 (kUnknown) if not
 let worker_key_escaped : mut ram -> u64 -> u64 -> u64 -> u8 / alloc, state, diverge, fail escape :=
   | m self b t -> (
     let esc := memchr m b 92 (t - b);
@@ -3201,8 +2993,6 @@ let worker_key_escaped : mut ram -> u64 -> u64 -> u64 -> u8 / alloc, state, dive
       )
   )
 
-// the loop of members() (reader.cpp:1281-1300) up to the next key: the key, or 256 after the closing brace.
-// A caller does within++, starts with (true, false) and goes on with (false, true).
 let {pub} worker_members_next : mut ram -> u64 -> bool -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self want any -> (
     worker_ws m self;
@@ -3238,8 +3028,6 @@ let {pub} worker_members_next : mut ram -> u64 -> bool -> bool -> u32 / alloc, s
       )
   )
 
-// the loop of elements() (reader.cpp:1307-1325) up to the next element: true if f() is to run, false
-// after the closing bracket. A caller does expect('['), starts with (true, false) and goes on with (false, true).
 let {pub} worker_elements_next : mut ram -> u64 -> bool -> bool -> bool / alloc, state, diverge, fail escape :=
   | m self want any -> (
     worker_ws m self;
@@ -3269,7 +3057,6 @@ let {pub} worker_elements_next : mut ram -> u64 -> bool -> bool -> bool / alloc,
       )
   )
 
-// void Worker::once(u32* seen, u32 bit)  (reader.cpp:1337)
 let {pub} worker_once : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m _ seen bit -> (
     let v := ld32 m seen;
@@ -3279,7 +3066,6 @@ let {pub} worker_once : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diver
     st32 m seen (v | bit)
   )
 
-// void Worker::new_key(u32 first, const u8* s, size_t n)  (reader.cpp:1346)
 let {pub} worker_new_key : mut ram -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self first s n -> (
     let count := vec_len m (self + worker_keys);
@@ -3294,7 +3080,6 @@ let {pub} worker_new_key : mut ram -> u64 -> u32 -> u64 -> u64 -> () / alloc, st
     vec_push64 m (self + worker_keys) k
   )
 
-// new_key(), the loop, reader.cpp:1348-1349
 let worker_new_key_from : mut ram -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self i s n -> (
     let count := vec_len m (self + worker_keys);
@@ -3315,8 +3100,6 @@ let worker_new_key_from : mut ram -> u64 -> u32 -> u64 -> u64 -> () / alloc, sta
       )
   )
 
-// what follows an element: ',' goes on (true), `close` ends (false), anything else is bad()
-// (reader.cpp:1367-1369, 1391-1393 and the same in header_format)
 let worker_separator : mut ram -> u64 -> u8 -> bool / alloc, state, diverge, fail escape :=
   | m self close -> (
     let c := worker_at m self;
@@ -3335,7 +3118,6 @@ let worker_separator : mut ram -> u64 -> u8 -> bool / alloc, state, diverge, fai
       )
   )
 
-// skip_value(), the loop over a list, reader.cpp:1365-1371
 let worker_skip_value_array : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     worker_skip_value m self;
@@ -3346,7 +3128,6 @@ let worker_skip_value_array : mut ram -> u64 -> () / alloc, state, diverge, fail
       | false -> ()
   )
 
-// skip_value(), the loop over an object, reader.cpp:1381-1394
 let worker_skip_value_object : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self first -> (
     let top := stack_top m;
@@ -3379,7 +3160,6 @@ let worker_skip_value_object : mut ram -> u64 -> u32 -> () / alloc, state, diver
       | false -> ()
   )
 
-// skip_value(), c == '[', reader.cpp:1359-1372
 let worker_skip_value_list : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     worker_advance m self 1;
@@ -3390,7 +3170,6 @@ let worker_skip_value_list : mut ram -> u64 -> () / alloc, state, diverge, fail 
       | _ -> worker_skip_value_array m self
   )
 
-// skip_value(), c == '{', reader.cpp:1373-1396
 let worker_skip_value_map : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     worker_advance m self 1;
@@ -3405,7 +3184,6 @@ let worker_skip_value_map : mut ram -> u64 -> () / alloc, state, diverge, fail e
       )
   )
 
-// skip_value(), null, true and false, reader.cpp:1397-1405
 let worker_skip_value_word : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self word len -> (
     let p := ld64 m (self + worker_p);
@@ -3422,7 +3200,6 @@ let worker_skip_value_word : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, 
     st64 m (self + worker_p) (p + len)
   )
 
-// skip_value(), while (p < e && *p >= '0' && *p <= '9') p++, reader.cpp:1409
 let worker_skip_value_digits : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let p := ld64 m (self + worker_p);
@@ -3440,7 +3217,6 @@ let worker_skip_value_digits : mut ram -> u64 -> () / alloc, state, diverge, fai
       )
   )
 
-// skip_value(), a number, reader.cpp:1407-1412
 let worker_skip_value_number : mut ram -> u64 -> u8 -> () / alloc, state, diverge, fail escape :=
   | m self c -> (
     (match c with
@@ -3466,7 +3242,6 @@ let worker_skip_value_number : mut ram -> u64 -> u8 -> () / alloc, state, diverg
       | _ -> ()
   )
 
-// void Worker::skip_value()  (reader.cpp:1352)
 let {pub} worker_skip_value : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let d0 := ld32 m (self + worker_depth);
@@ -3507,7 +3282,6 @@ let {pub} worker_skip_value : mut ram -> u64 -> () / alloc, state, diverge, fail
     st32 m (self + worker_depth) (d2 - 1)
   )
 
-// string_is(s, n, "word") with s and n still in their locals
 let worker_binder_info_is : mut ram -> u64 -> u64 -> u64 -> str -> bool / alloc, state, diverge, fail escape :=
   | m self s n word -> (
     let sv := ld64 m s;
@@ -3516,7 +3290,6 @@ let worker_binder_info_is : mut ram -> u64 -> u64 -> u64 -> str -> bool / alloc,
     worker_string_is m self sv nv w
   )
 
-// binder_info_value(), reader.cpp:1421-1425
 let worker_binder_info_of : mut ram -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self s n -> (
     let is0 := worker_binder_info_is m self s n "default";
@@ -3535,7 +3308,6 @@ let worker_binder_info_of : mut ram -> u64 -> u64 -> u64 -> u32 / alloc, state, 
       )
   )
 
-// the last of them
 let worker_binder_info_last : mut ram -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self s n -> (
     let is3 := worker_binder_info_is m self s n "instImplicit";
@@ -3544,7 +3316,6 @@ let worker_binder_info_last : mut ram -> u64 -> u64 -> u64 -> u32 / alloc, state
       | false -> fail parse_error
   )
 
-// u32 Worker::binder_info_value()  (reader.cpp:1416)
 let {pub} worker_binder_info_value : mut ram -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self -> (
     let top := stack_top m;
@@ -3560,7 +3331,6 @@ let {pub} worker_binder_info_value : mut ram -> u64 -> u32 / alloc, state, diver
     r
   )
 
-// void Worker::hold(Worker::Parsed* r)  (reader.cpp:1441)
 let {pub} worker_hold : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self r -> (
     let s := ld64 m (r + workerparsed_s);
@@ -3570,7 +3340,6 @@ let {pub} worker_hold : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fai
     stb m (r + workerparsed_copied) true
   )
 
-// id_list()'s call of elements with its lambda, reader.cpp:1330-1334
 let worker_id_list_from : mut ram -> u64 -> i32 -> bool -> bool -> () / alloc, state, diverge, fail escape :=
   | m self kind want any -> (
     let more := worker_elements_next m self want any;
@@ -3589,7 +3358,6 @@ let worker_id_list_from : mut ram -> u64 -> i32 -> bool -> bool -> () / alloc, s
       )
   )
 
-// size_t Worker::id_list(int kind)  (reader.cpp:1328)
 let {pub} worker_id_list : mut ram -> u64 -> i32 -> u64 / alloc, state, diverge, fail escape :=
   | m self kind -> (
     let start := vec_len m (self + worker_list);
@@ -3599,14 +3367,12 @@ let {pub} worker_id_list : mut ram -> u64 -> i32 -> u64 / alloc, state, diverge,
     u64 (n - start)
   )
 
-// void Worker::D::D()  (reader.cpp:1565)
 let {pub} worker_d_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     memset m self 0 workerd_sizeof;              // the members, and memset of d
     st32 m (self + workerd_d + decl_value) none_
   )
 
-// bool Worker::common(Worker::D* x, Key k)  (reader.cpp:1578)
 let {pub} worker_common : mut ram -> u64 -> u64 -> u8 -> bool / alloc, state, diverge, fail escape :=
   | m self x k -> match k with
     | 43 -> (                                    // kName
@@ -3632,7 +3398,6 @@ let {pub} worker_common : mut ram -> u64 -> u64 -> u8 -> bool / alloc, state, di
     )
     | _ -> false
 
-// void Worker::finish_lps(Worker::D* x)  (reader.cpp:1589)
 let {pub} worker_finish_lps : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self x -> (
     let n := ld32 m (x + workerd_lps_n);
@@ -3643,7 +3408,6 @@ let {pub} worker_finish_lps : mut ram -> u64 -> u64 -> () / alloc, state, diverg
     st64 m (x + workerd_d + decl_lps) (kept + 4)
   )
 
-// hints(), a string, reader.cpp:1595-1600
 let worker_hints_word : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self x -> (
     let top := stack_top m;
@@ -3662,7 +3426,6 @@ let worker_hints_word : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fai
     stack_release m top
   )
 
-// hints(), an object, reader.cpp:1602-1615
 let worker_hints_regular : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self x -> (
     worker_advance m self 1;
@@ -3696,7 +3459,6 @@ let worker_hints_regular : mut ram -> u64 -> u64 -> () / alloc, state, diverge, 
     worker_expect m self 125                     // '}'
   )
 
-// void Worker::hints(Worker::D* x)  (reader.cpp:1593)
 let {pub} worker_hints : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self x -> (
     let c := worker_at m self;
@@ -3706,7 +3468,6 @@ let {pub} worker_hints : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fa
       | _ -> fail parse_error
   )
 
-// header_format, the loop over the members of meta.format, reader.cpp:2750-2766
 let worker_header_version : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self found ver s n -> (
     worker_string m self s n;
@@ -3754,7 +3515,6 @@ let worker_header_version : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / a
       | false -> ()
   )
 
-// header_format, meta.format is an object, reader.cpp:2745-2767
 let worker_header_format_object : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self found ver s n -> (
     worker_advance m self 1;
@@ -3765,7 +3525,6 @@ let worker_header_format_object : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> 
       | _ -> worker_header_version m self found ver s n
   )
 
-// header_format, the loop over the members of meta, reader.cpp:2735-2775
 let worker_header_meta : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self found ver s n -> (
     worker_string m self s n;
@@ -3805,7 +3564,6 @@ let worker_header_meta : mut ram -> u64 -> u64 -> u64 -> u64 -> u64 -> () / allo
       | false -> ()
   )
 
-// header_format's lambda, reader.cpp:2729-2777 (in the part of reader_5)
 let worker_header_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     (match k with
@@ -3828,7 +3586,6 @@ let worker_header_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, di
       )
   )
 
-// name_str's lambda, reader.cpp:1450-1454
 let worker_name_str_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     let seen := env + 4;
@@ -3847,7 +3604,6 @@ let worker_name_str_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, 
       | _ -> odd m
   )
 
-// name_num's lambda, reader.cpp:1462-1466
 let worker_name_num_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     let seen := env + 4;
@@ -3866,7 +3622,6 @@ let worker_name_num_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, 
       | _ -> odd m
   )
 
-// { once(seen, bit); *to = idref(kind); }
 let worker_once_idref : mut ram -> u64 -> u64 -> u32 -> i32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self seen bit kind to -> (
     worker_once m self seen bit;
@@ -3874,7 +3629,6 @@ let worker_once_idref : mut ram -> u64 -> u64 -> u32 -> i32 -> u64 -> () / alloc
     st32 m to id
   )
 
-// expr_app's lambda, reader.cpp:1474-1478
 let worker_expr_app_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     let seen := env + 4;
@@ -3885,7 +3639,6 @@ let worker_expr_app_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, 
       | _ -> odd m
   )
 
-// expr_binder's lambda, reader.cpp:1486-1492; bi is at env + 16, name at env + 20
 let worker_expr_binder_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     let seen := env + 4;
@@ -3902,7 +3655,6 @@ let worker_expr_binder_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, stat
       | _ -> odd m
   )
 
-// expr_let's lambda, reader.cpp:1501-1507
 let worker_expr_let_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     let seen := env + 4;
@@ -3923,7 +3675,6 @@ let worker_expr_let_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, 
       | _ -> odd m
   )
 
-// expr_const's lambda, reader.cpp:1517-1521
 let worker_expr_const_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     let seen := env + 4;
@@ -3940,7 +3691,6 @@ let worker_expr_const_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state
       | _ -> odd m
   )
 
-// expr_proj's lambda, reader.cpp:1529-1534
 let worker_expr_proj_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     let seen := env + 4;
@@ -3956,7 +3706,6 @@ let worker_expr_proj_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state,
       | _ -> odd m
   )
 
-// expr_mdata's lambda, reader.cpp:1542-1553
 let worker_expr_mdata_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     let seen := env + 4;
@@ -3974,7 +3723,6 @@ let worker_expr_mdata_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state
       | _ -> odd m
   )
 
-// case kIsUnsafe: once(x.seen, S_UNSAFE); x.d.safety = boolean() ? UNSAFE : SAFE;
 let worker_key_safety : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self x -> (
     worker_once m self (x + workerd_seen) s_unsafe;
@@ -3985,7 +3733,6 @@ let worker_key_safety : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fai
     st8 m (x + workerd_d + decl_safety) safety
   )
 
-// if (k == kValue) { once(x.seen, S_VALUE); x.d.value = row_at(idref(2)); }
 let worker_key_value : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self x -> (
     worker_once m self (x + workerd_seen) s_value;
@@ -3994,7 +3741,6 @@ let worker_key_value : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail
     st32 m (x + workerd_d + decl_value) row_
   )
 
-// once(x.seen, bit); x.<l>_at = list.n; x.<l>_n = (u32)id_list(0);   (kAll, kCtors)
 let worker_key_list : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self x bit at_ n_ -> (
     worker_once m self (x + workerd_seen) bit;
@@ -4004,11 +3750,9 @@ let worker_key_list : mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> () / alloc, 
     st32 m n_ (u32 (n & 0xffffffff))
   )
 
-// case kAll
 let worker_key_all : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self x -> worker_key_list m self x s_all (x + workerd_all_at) (x + workerd_all_n)
 
-// once(x.seen, bit); *to = nat32();
 let worker_key_nat32 : mut ram -> u64 -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self x bit to -> (
     worker_once m self (x + workerd_seen) bit;
@@ -4016,7 +3760,6 @@ let worker_key_nat32 : mut ram -> u64 -> u64 -> u32 -> u64 -> () / alloc, state,
     st32 m to v
   )
 
-// decl_axiom's lambda, reader.cpp:1626-1629
 let worker_decl_axiom_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     let x := ld64 m (env + 8);
@@ -4029,7 +3772,6 @@ let worker_decl_axiom_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state
         | _ -> odd m)
   )
 
-// decl_def's lambda, k == kSafety, reader.cpp:1645-1652
 let worker_decl_def_safety : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self x -> (
     worker_once m self (x + workerd_seen) s_safety;
@@ -4054,7 +3796,6 @@ let worker_decl_def_safety : mut ram -> u64 -> u64 -> () / alloc, state, diverge
     stack_release m top
   )
 
-// decl_def's lambda, reader.cpp:1639-1656
 let worker_decl_def_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     let x := ld64 m (env + 8);
@@ -4073,7 +3814,6 @@ let worker_decl_def_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, 
         | _ -> odd m)
   )
 
-// decl_thm's lambda, reader.cpp:1666-1671
 let worker_decl_thm_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     let x := ld64 m (env + 8);
@@ -4087,7 +3827,6 @@ let worker_decl_thm_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, 
         | _ -> odd m)
   )
 
-// decl_opaque's lambda, reader.cpp:1681-1687
 let worker_decl_opaque_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     let x := ld64 m (env + 8);
@@ -4102,7 +3841,6 @@ let worker_decl_opaque_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, stat
         | _ -> odd m)
   )
 
-// decl_quot's lambda, k == kKind, reader.cpp:1701-1709
 let worker_decl_quot_kind : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self x -> (
     worker_once m self (x + workerd_seen) s_kind;
@@ -4115,7 +3853,6 @@ let worker_decl_quot_kind : mut ram -> u64 -> u64 -> () / alloc, state, diverge,
     stack_release m top
   )
 
-// the chain of string_is
 let worker_decl_quot_kind_of : mut ram -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self s n -> (
     let is_type := worker_binder_info_is m self s n "type";
@@ -4134,7 +3871,6 @@ let worker_decl_quot_kind_of : mut ram -> u64 -> u64 -> u64 -> u32 / alloc, stat
       )
   )
 
-// the last of them
 let worker_decl_quot_kind_ind : mut ram -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self s n -> (
     let is_ind := worker_binder_info_is m self s n "ind";
@@ -4143,7 +3879,6 @@ let worker_decl_quot_kind_ind : mut ram -> u64 -> u64 -> u64 -> u32 / alloc, sta
       | false -> fail parse_error
   )
 
-// decl_quot's lambda, reader.cpp:1698-1713
 let worker_decl_quot_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     let x := ld64 m (env + 8);
@@ -4156,7 +3891,6 @@ let worker_decl_quot_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state,
         | _ -> odd m)
   )
 
-// if (boolean()) x.d.flags |= flag;
 let worker_ind_type_flag : mut ram -> u64 -> u64 -> u8 -> () / alloc, state, diverge, fail escape :=
   | m self x flag -> (
     let b := worker_boolean m self;
@@ -4168,7 +3902,6 @@ let worker_ind_type_flag : mut ram -> u64 -> u64 -> u8 -> () / alloc, state, div
       | false -> ()
   )
 
-// if (G.format != 32) odd(); once(x.seen, bit); if (boolean()) x.d.flags |= flag;
 let worker_ind_type_only32 : mut ram -> u64 -> u64 -> u32 -> u8 -> () / alloc, state, diverge, fail escape :=
   | m self x bit flag -> (
     let fmt := ld32 m (gv_g + store_format);
@@ -4179,7 +3912,6 @@ let worker_ind_type_only32 : mut ram -> u64 -> u64 -> u32 -> u8 -> () / alloc, s
     worker_ind_type_flag m self x flag
   )
 
-// ind_type's switch, reader.cpp:1725-1763
 let worker_ind_type_case : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self x k -> match k with
     | 1 -> worker_key_all m self x                // kAll
@@ -4207,7 +3939,6 @@ let worker_ind_type_case : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, di
     | 19 -> worker_ind_type_only32 m self x s_large if_large_elim            // kHasLargeElim
     | _ -> odd m
 
-// ind_type's lambda, reader.cpp:1722-1764
 let worker_ind_type_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     let x := ld64 m (env + 8);
@@ -4218,7 +3949,6 @@ let worker_ind_type_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, 
       | false -> worker_ind_type_case m self x k
   )
 
-// ind_ctor's switch, reader.cpp:1787-1794
 let worker_ind_ctor_case : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self x k -> match k with
     | 34 -> worker_key_safety m self x            // kIsUnsafe
@@ -4228,7 +3958,6 @@ let worker_ind_ctor_case : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, di
     | 28 -> worker_once_idref m self (x + workerd_seen) s_induct 0 (x + workerd_d + decl_n1)   // kInduct
     | _ -> odd m
 
-// ind_ctor's lambda, reader.cpp:1784-1795
 let worker_ind_ctor_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     let x := ld64 m (env + 8);
@@ -4239,7 +3968,6 @@ let worker_ind_ctor_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, 
       | false -> worker_ind_ctor_case m self x k
   )
 
-// rec_rule's lambda, reader.cpp:1803-1808; ctor, nf, rhs are at env + 16, + 20, + 24
 let worker_rec_rule_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     let seen := env + 4;
@@ -4259,7 +3987,6 @@ let worker_rec_rule_lambda : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, 
       | _ -> odd m
   )
 
-// f(k): the closure block at env starts with the number of the lambda
 let worker_members_call : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self env k -> (
     let which := ld32 m env;
@@ -4284,7 +4011,6 @@ let worker_members_call : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, div
       | _ -> fail (bug m "worker_members: unknown lambda")
   )
 
-// the loop of members()
 let worker_members_from : mut ram -> u64 -> u64 -> bool -> bool -> () / alloc, state, diverge, fail escape :=
   | m self f want any -> (
     let k := worker_members_next m self want any;
@@ -4296,10 +4022,6 @@ let worker_members_from : mut ram -> u64 -> u64 -> bool -> bool -> () / alloc, s
       )
   )
 
-// f is a closure block: u32 which at +0 (see worker_members_call), then what the lambda captured.
-// header_format's (which = 0): the address of `found` (int) at +8, that of `ver` (Vec<u8>) at +16.
-// The others here: u32 `seen` at +4, the Parsed or D at +8, further locals from +16.
-// void Worker::members<(anonymous namespace)::header_format((anonymous namespace)::Worker&, const u8*, const u8*)::<lambda((anonymous namespace)::Key)> >((anonymous)* f)  (reader.cpp:1278)
 let {pub} worker_members : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self f -> (
     let w := ld32 m (self + worker_within);
@@ -4307,7 +4029,6 @@ let {pub} worker_members : mut ram -> u64 -> u64 -> () / alloc, state, diverge, 
     worker_members_from m self f true false
   )
 
-// members() with lambda `which` over r; its block, with the locals it changed. The caller releases it.
 let worker_members_of : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m self which r -> (
     let env := stack_alloc m 32;
@@ -4318,7 +4039,6 @@ let worker_members_of : mut ram -> u64 -> u32 -> u64 -> u64 / alloc, state, dive
     env
   )
 
-// void Worker::name_str(Worker::Parsed* r)  (reader.cpp:1447)
 let {pub} worker_name_str : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self r -> (
     worker_expect m self 123;                    // '{'
@@ -4333,7 +4053,6 @@ let {pub} worker_name_str : mut ram -> u64 -> u64 -> () / alloc, state, diverge,
     stack_release m top
   )
 
-// void Worker::name_num(Worker::Parsed* r)  (reader.cpp:1459)
 let {pub} worker_name_num : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self r -> (
     worker_expect m self 123;                    // '{'
@@ -4348,7 +4067,6 @@ let {pub} worker_name_num : mut ram -> u64 -> u64 -> () / alloc, state, diverge,
     stack_release m top
   )
 
-// void Worker::expr_app(Worker::Parsed* r)  (reader.cpp:1471)
 let {pub} worker_expr_app : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self r -> (
     worker_expect m self 123;                    // '{'
@@ -4363,7 +4081,6 @@ let {pub} worker_expr_app : mut ram -> u64 -> u64 -> () / alloc, state, diverge,
     stack_release m top
   )
 
-// void Worker::expr_binder(Worker::Parsed* r, u32 tag)  (reader.cpp:1483)
 let {pub} worker_expr_binder : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self r tag -> (
     worker_expect m self 123;                    // '{'
@@ -4381,7 +4098,6 @@ let {pub} worker_expr_binder : mut ram -> u64 -> u64 -> u32 -> () / alloc, state
     stack_release m top
   )
 
-// void Worker::expr_let(Worker::Parsed* r)  (reader.cpp:1498)
 let {pub} worker_expr_let : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self r -> (
     worker_expect m self 123;                    // '{'
@@ -4396,7 +4112,6 @@ let {pub} worker_expr_let : mut ram -> u64 -> u64 -> () / alloc, state, diverge,
     stack_release m top
   )
 
-// void Worker::expr_const(Worker::Parsed* r)  (reader.cpp:1513)
 let {pub} worker_expr_const : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self r -> (
     worker_expect m self 123;                    // '{'
@@ -4413,7 +4128,6 @@ let {pub} worker_expr_const : mut ram -> u64 -> u64 -> () / alloc, state, diverg
     stack_release m top
   )
 
-// void Worker::expr_proj(Worker::Parsed* r)  (reader.cpp:1526)
 let {pub} worker_expr_proj : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self r -> (
     worker_expect m self 123;                    // '{'
@@ -4428,7 +4142,6 @@ let {pub} worker_expr_proj : mut ram -> u64 -> u64 -> () / alloc, state, diverge
     stack_release m top
   )
 
-// void Worker::expr_mdata(Worker::Parsed* r)  (reader.cpp:1539)
 let {pub} worker_expr_mdata : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self r -> (
     worker_expect m self 123;                    // '{'
@@ -4443,7 +4156,6 @@ let {pub} worker_expr_mdata : mut ram -> u64 -> u64 -> () / alloc, state, diverg
     stack_release m top
   )
 
-// D x; expect('{'); members(lambda `which`); the address of x. The caller releases the stack.
 let worker_decl_read : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m self which -> (
     let x := stack_alloc m workerd_sizeof;
@@ -4453,7 +4165,6 @@ let worker_decl_read : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fai
     x
   )
 
-// if (x.seen != need) bad(); x.d.kind = kind;
 let worker_decl_check : mut ram -> u64 -> u32 -> u8 -> () / alloc, state, diverge, fail escape :=
   | m x need kind -> (
     let seen := ld32 m (x + workerd_seen);
@@ -4463,7 +4174,6 @@ let worker_decl_check : mut ram -> u64 -> u32 -> u8 -> () / alloc, state, diverg
     st8 m (x + workerd_d + decl_kind) kind
   )
 
-// x.d.ext = keep_list(list.d + x.all_at, x.all_n);
 let worker_decl_ext_all : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self x -> (
     let d := vec_data m (self + worker_list);
@@ -4473,7 +4183,6 @@ let worker_decl_ext_all : mut ram -> u64 -> u64 -> () / alloc, state, diverge, f
     st64 m (x + workerd_d + decl_ext) kept
   )
 
-// void Worker::decl_axiom()  (reader.cpp:1623)
 let {pub} worker_decl_axiom : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let top := stack_top m;
@@ -4485,7 +4194,6 @@ let {pub} worker_decl_axiom : mut ram -> u64 -> () / alloc, state, diverge, fail
     stack_release m top
   )
 
-// void Worker::decl_def()  (reader.cpp:1636)
 let {pub} worker_decl_def : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let top := stack_top m;
@@ -4498,7 +4206,6 @@ let {pub} worker_decl_def : mut ram -> u64 -> () / alloc, state, diverge, fail e
     stack_release m top
   )
 
-// void Worker::decl_thm()  (reader.cpp:1663)
 let {pub} worker_decl_thm : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let top := stack_top m;
@@ -4511,7 +4218,6 @@ let {pub} worker_decl_thm : mut ram -> u64 -> () / alloc, state, diverge, fail e
     stack_release m top
   )
 
-// decl_opaque(), reader.cpp:1688
 let worker_decl_opaque_old : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m x -> (
     let fmt := ld32 m (gv_g + store_format);
@@ -4524,7 +4230,6 @@ let worker_decl_opaque_old : mut ram -> u64 -> () / alloc, state, diverge, fail 
       | false -> ()
   )
 
-// void Worker::decl_opaque()  (reader.cpp:1678)
 let {pub} worker_decl_opaque : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let top := stack_top m;
@@ -4538,7 +4243,6 @@ let {pub} worker_decl_opaque : mut ram -> u64 -> () / alloc, state, diverge, fai
     stack_release m top
   )
 
-// void Worker::decl_quot()  (reader.cpp:1695)
 let {pub} worker_decl_quot : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let top := stack_top m;
@@ -4550,7 +4254,6 @@ let {pub} worker_decl_quot : mut ram -> u64 -> () / alloc, state, diverge, fail 
     stack_release m top
   )
 
-// ind_type(), reader.cpp:1765-1767
 let worker_ind_type_need : mut ram -> u32 / alloc, state, diverge, fail escape :=
   | m -> (
     let need := s_name | s_lps | s_type | s_all | s_ctors | s_isrec | s_unsafe | s_nidx | s_nnested
@@ -4561,7 +4264,6 @@ let worker_ind_type_need : mut ram -> u32 / alloc, state, diverge, fail escape :
       | false -> (need | s_refl)
   )
 
-// ext.push(n); ext.append(list.d + at, n);
 let worker_ext_list : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self at n -> (
     let ext := self + worker_ext;
@@ -4570,7 +4272,6 @@ let worker_ext_list : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge
     vec_append m ext 4 (d + u64 at * 4) (u64 n)
   )
 
-// void Worker::ind_type()  (reader.cpp:1719)
 let {pub} worker_ind_type : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let top := stack_top m;
@@ -4595,7 +4296,6 @@ let {pub} worker_ind_type : mut ram -> u64 -> () / alloc, state, diverge, fail e
     stack_release m top
   )
 
-// void Worker::ind_ctor()  (reader.cpp:1781)
 let {pub} worker_ind_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     let top := stack_top m;
@@ -4607,7 +4307,6 @@ let {pub} worker_ind_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail e
     stack_release m top
   )
 
-// void Worker::rec_rule()  (reader.cpp:1800)
 let {pub} worker_rec_rule : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
     worker_expect m self 123;                    // '{'
@@ -4626,7 +4325,6 @@ let {pub} worker_rec_rule : mut ram -> u64 -> () / alloc, state, diverge, fail e
     stack_release m top
   )
 
-// f(): if (at() != '{') bad(); and the function of the lambda
 let worker_elements_call : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self f -> (
     let which := ld32 m f;
@@ -4642,7 +4340,6 @@ let worker_elements_call : mut ram -> u64 -> u64 -> () / alloc, state, diverge, 
       | _ -> fail (bug m "worker_elements: unknown lambda")
   )
 
-// the loop of elements()
 let worker_elements_from : mut ram -> u64 -> u64 -> bool -> bool -> () / alloc, state, diverge, fail escape :=
   | m self f want any -> (
     let more := worker_elements_next m self want any;
@@ -4654,9 +4351,6 @@ let worker_elements_from : mut ram -> u64 -> u64 -> bool -> bool -> () / alloc, 
       )
   )
 
-// f is a closure block: u32 which at +0: 0 ind_type, 1 ind_ctor, 2 ind_rec (the three lambdas of
-// decl_inductive), 3 rec_rule (the lambda of ind_rec).
-// void Worker::elements<(anonymous namespace)::Worker::decl_inductive()::<lambda((anonymous namespace)::Key)>::<lambda()> >((anonymous)* f)  (reader.cpp:1304)
 let {pub} worker_elements : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self f -> (
     worker_expect m self 91;                     // '['
