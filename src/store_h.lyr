@@ -1,7 +1,8 @@
 // Port of pluplu's store.h.
 // A function whose body fails with todo is not ported yet.
+let env.package.const_base_h.(none_)
 let env.package.const_closed.(row)
-let env.package.const_store_h.(dk_induct, f_copy, if_eta, if_projections, if_rec, if_reflexive, sup_shift)
+let env.package.const_store_h.(dk_induct, f_copy, if_eta, if_projections, if_rec, if_reflexive, sup_shift, t_app, t_const)
 let env.package.globals.(gv_g)
 let env.package.lay_store_h.(
   decl_ext, decl_flags, decl_kind, decl_n2, levelent_a, levelent_b, levelent_kind, levelent_sizeof,
@@ -443,5 +444,178 @@ let {pub} first_copy_1 : mut ram -> u32 -> u32 :=
 // global objects, and the first values of its variables that do not start as zero.
 // The variables (notes/pluplu/globals.txt):
 //   gv_no_levels : const const u32[1]  (store.h:74 NO_LEVELS)
+let sl_wa : ref (slice (vec u32)) -> u32 -> (u32, u32) :=
+  | slabs row -> (
+    let i := row << 1; let s := i >> 21; let o := i & 0x1fffff;
+    match s < slice.len slabs with
+      | true -> (let sl := vec.view (ref slabs[s]); match o + 1 < slice.len sl with | true -> (sl[o], sl[o + 1]) | false -> (0, 0))
+      | false -> (0, 0)
+  )
+
+let ro_eager_head_s : ref (slice (vec u32)) -> u32 -> u32 :=
+  | slabs row -> (
+    let (w0, row1) := sl_wa slabs row;
+    match decide_bool ((w0 & 15) = t_app) with
+      | false -> none_
+      | true -> (
+        let (w1, row2) := sl_wa slabs row1;
+        match decide_bool ((w1 & 15) = t_app) with
+          | false -> none_
+          | true -> (
+            let (w2, a) := sl_wa slabs row2;
+            match decide_bool ((w2 & 15) = t_const) with
+              | false -> none_
+              | true -> a
+          )
+      )
+  )
+
+let {pub} ro_eager_head : mut ram -> u32 -> u32 :=
+  | m row -> match m.shared with
+    | true -> ro_eager_head_s (vec.view (ref (arc.view (ref m.ro)).nodes)) row
+    | false -> ro_eager_head_s (vec.view m.nodes) row
+
+let ro_spine_push_c :
+  ref (slice (vec u32)) -> u32 -> ref (slice u32) -> mut (slice u32) -> u32 -> u32 -> (u32, u32, u32) / state, diverge :=
+  | slabs cur_s ns fr n r -> (
+    let i := r << 1;
+    let s := i >> 21;
+    let o := i & 0x1fffff;
+    match decide_bool (s = cur_s) with
+      | true -> match o + 2 < slice.len ns with
+        | true -> (
+          let w := ns[o];
+          match decide_bool ((w & 15) = t_app) with
+            | false -> (n, r, w)
+            | true -> match n < slice.len fr with
+              | false -> (0xffffffff, r, w)
+              | true -> (
+                fr[n] := ns[o + 2];
+                ro_spine_push_c slabs cur_s ns fr (n + 1) ns[o + 1]
+              )
+        )
+        | false -> (n, r, 0)
+      | false -> match s < slice.len slabs with
+        | false -> (n, r, 0)
+        | true -> (
+          let ns2 := vec.view (ref slabs[s]);
+          match o + 2 < slice.len ns2 with
+            | true -> (
+              let w := ns2[o];
+              match decide_bool ((w & 15) = t_app) with
+                | false -> (n, r, w)
+                | true -> match n < slice.len fr with
+                  | false -> (0xffffffff, r, w)
+                  | true -> (
+                    fr[n] := ns2[o + 2];
+                    ro_spine_push_c slabs s ns2 fr (n + 1) ns2[o + 1]
+                  )
+            )
+            | false -> (n, r, 0)
+        )
+  )
+
+let ro_rev_u32 : mut (slice u32) -> u32 -> u32 -> () / state, diverge :=
+  | fr lo hi when (lo < hi) ∧ (hi < slice.len fr) -> (
+    let a := fr[lo];
+    let b := fr[hi];
+    fr[lo] := b;
+    fr[hi] := a;
+    ro_rev_u32 fr (lo + 1) (hi - 1)
+  )
+  | _ _ _ -> ()
+
+let ro_spine_push_v : ref (slice (vec u32)) -> mut (vec u32) -> u32 -> u32 -> (u32, u32, u32) / state, diverge :=
+  | slabs fvec save row when save < vec.len fvec -> (
+    let i := row << 1;
+    let s := i >> 21;
+    match s < slice.len slabs with
+      | false -> (0, row, 0)
+      | true -> (
+        let fr := mut fvec[save..vec.len fvec];
+        let (n, fn, fn_w) := ro_spine_push_c slabs s (vec.view (ref slabs[s])) fr 0 row;
+        (match (1 < n) ∧ (n ≤ slice.len fr) with
+          | true -> ro_rev_u32 fr 0 (n - 1)
+          | false -> ());
+        (n, fn, fn_w)
+      )
+  )
+  | _ _ _ row -> (0xffffffff, row, 0)
+
+let {pub} ro_spine_push : mut ram -> u32 -> u32 -> (u32, u32, u32) / state, diverge :=
+  | m save row -> match m.shared with
+    | true -> ro_spine_push_v (vec.view (ref (arc.view (ref m.ro)).nodes)) m.fk_frame save row
+    | false -> ro_spine_push_v (vec.view m.nodes) m.fk_frame save row
+
+let ro_spine_count_c : ref (slice (vec u32)) -> u32 -> ref (slice u32) -> u32 -> u32 -> (u32, u32) / diverge :=
+  | slabs cur_s ns n fn -> (
+    let i := fn << 1;
+    let s := i >> 21;
+    let o := i & 0x1fffff;
+    match decide_bool (s = cur_s) with
+      | true -> match o + 1 < slice.len ns with
+        | true -> match decide_bool ((ns[o] & 15) = t_app) with
+          | false -> (n, fn)
+          | true -> ro_spine_count_c slabs cur_s ns (n + 1) ns[o + 1]
+        | false -> (n, fn)
+      | false -> match s < slice.len slabs with
+        | false -> (n, fn)
+        | true -> (
+          let ns2 := vec.view (ref slabs[s]);
+          match o + 1 < slice.len ns2 with
+            | true -> match decide_bool ((ns2[o] & 15) = t_app) with
+              | false -> (n, fn)
+              | true -> ro_spine_count_c slabs s ns2 (n + 1) ns2[o + 1]
+            | false -> (n, fn)
+        )
+  )
+
+let ro_spine_count_s : ref (slice (vec u32)) -> u32 -> u32 -> (u32, u32) / diverge :=
+  | slabs n fn -> (
+    let i := fn << 1;
+    let s := i >> 21;
+    match s < slice.len slabs with
+      | false -> (n, fn)
+      | true -> ro_spine_count_c slabs s (vec.view (ref slabs[s])) n fn
+  )
+
+let {pub} ro_spine_count : mut ram -> u32 -> u32 -> (u32, u32) / diverge :=
+  | m n fn -> match m.shared with
+    | true -> ro_spine_count_s (vec.view (ref (arc.view (ref m.ro)).nodes)) n fn
+    | false -> ro_spine_count_s (vec.view m.nodes) n fn
+
+let ro_spine_all_s : ref (slice (vec u32)) -> mut (slice u32) -> u32 -> u32 -> () / state, diverge :=
+  | slabs fr r rem -> match rem with
+    | 0 -> ()
+    | _ -> (
+      let i := r << 1;
+      let s := i >> 21;
+      let o := i & 0x1fffff;
+      let (a, b) := match s < slice.len slabs with
+        | false -> (u32 0, u32 0)
+        | true -> (
+          let ns := vec.view (ref slabs[s]);
+          match o + 2 < slice.len ns with
+            | true -> (ns[o + 1], ns[o + 2])
+            | false -> (u32 0, u32 0)
+        );
+      let idx := rem - 1;
+      (match true with | _ when idx < slice.len fr -> (fr[idx] := b;) | _ -> ());
+      ro_spine_all_s slabs fr a idx
+    )
+
+let ro_spine_all_v : ref (slice (vec u32)) -> mut (vec u32) -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | ns fvec ar r n when (n ≤ ar) ∧ (ar ≤ vec.len fvec) -> (
+    let fr := mut fvec[ar - n..ar];
+    ro_spine_all_s ns fr r n
+  )
+  | _ _ _ _ _ -> ()
+
+let {pub} ro_spine_all : mut ram -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | m ar r n when (n ≤ ar) ∧ (ar ≤ vec.len m.fk_frame) -> match m.shared with
+    | true -> ro_spine_all_v (vec.view (ref (arc.view (ref m.ro)).nodes)) m.fk_frame ar r n
+    | false -> ro_spine_all_v (vec.view m.nodes) m.fk_frame ar r n
+  | _ _ _ _ -> ()
+
 let {pub} store_h_init : mut ram -> () :=
   | _ -> ()   // NO_LEVELS is {0}, which is what memory starts as

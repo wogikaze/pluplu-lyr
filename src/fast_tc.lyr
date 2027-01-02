@@ -98,8 +98,9 @@ let env.package.reader_1.(newest)
 let env.package.store_h.(
   decl_get_ext, decl_get_flags, decl_get_height, decl_get_hint, decl_get_kind, decl_get_lps,
   decl_get_n1, decl_get_n2, decl_get_n3, decl_get_n4, decl_get_nlp, decl_get_task, decl_get_type,
-  decl_get_value, first_copy_1, node_sup, node_tag, row_get_a, row_get_b, row_get_c, row_get_hi,
-  row_get_w, row_get_wa, row_get_wab, row_get_wabc, store_sync_native,
+  decl_get_value, first_copy_1, node_sup, node_tag, ro_eager_head, ro_spine_all, ro_spine_count,
+  ro_spine_push, row_get_a, row_get_b, row_get_c, row_get_hi, row_get_w, row_get_wa, row_get_wab,
+  row_get_wabc, store_sync_native,
 )
 let env.core.arith.(div)
 let env.core.array.(array, slice, vec)
@@ -126,24 +127,34 @@ let {pub} fast_tc_pair_key : mut ram -> u32 -> u32 -> u64 :=
     | true -> ((u64 a << 32) | u64 b)
     | false -> ((u64 b << 32) | u64 a)
 
+let tc_val_u32 : mut ram -> u32 -> u32 -> u32 :=
+  | m v off -> match v < open_ with
+    | true -> (let i := (v << 1) + off; match true with | _ when i < vec.len m.fk_c -> m.fk_c[i] | _ -> u32 0)
+    | false -> (let i := ((v ^ open_) << 1) + off; match true with | _ when i < vec.len m.fk_o -> m.fk_o[i] | _ -> u32 0)
+
+let tc_val_set_u32 : mut ram -> u32 -> u32 -> u32 -> () / state :=
+  | m v off val_ -> match v < open_ with
+    | true -> (let i := (v << 1) + off; match true with | _ when i < vec.len m.fk_c -> (m.fk_c[i] := val_;) | _ -> ())
+    | false -> (let i := ((v ^ open_) << 1) + off; match true with | _ when i < vec.len m.fk_o -> (m.fk_o[i] := val_;) | _ -> ())
+
 // at(v).a, at(v).b, at(v).w, at(v).ty, at(v).cod
 let fast_tc1_a : mut ram -> u64 -> u32 -> u32 :=
-  | m _ v -> val_get_u32 m v 6
+  | m _ v -> tc_val_u32 m v 6
 
 let fast_tc1_b : mut ram -> u64 -> u32 -> u32 :=
-  | m _ v -> val_get_u32 m v 7
+  | m _ v -> tc_val_u32 m v 7
 
 let fast_tc1_w : mut ram -> u64 -> u32 -> u32 :=
-  | m _ v -> val_get_u32 m v 0
+  | m _ v -> tc_val_u32 m v 0
 
 let fast_tc1_ty : mut ram -> u64 -> u32 -> u32 :=
-  | m _ v -> val_get_u32 m v 1
+  | m _ v -> tc_val_u32 m v 1
 
 // at(v).ty |= marks
 let fast_tc1_mark_ty : mut ram -> u64 -> u32 -> u32 -> () / state :=
   | m _ v marks -> (
-    let had := val_get_u32 m v 1;
-    val_set_u32 m v 1 (had | marks)
+    let had := tc_val_u32 m v 1;
+    tc_val_set_u32 m v 1 (had | marks)
   )
 
 // u32 row_tag(u32 row)  (fast_tc.cpp:32)
@@ -578,20 +589,16 @@ let fast_tc1_bad_proj : mut ram -> () / alloc, state, diverge, fail escape :=
     fast_fail m why
   )
 
-// The `structure` lambdas of proj_type's two callers. f is what they capture:
-//   +0 u32 which, +4 u32 v or row, +8 u32 top, +16 u64 cx
+// The `structure` lambdas of proj_type's two callers, register-passed (zero stack_alloc):
+//   wx_top = ((which << 31) | x) | (top << 32), cx = u64
 // 0: [&] { return at(v).b; }  (fast_tc.cpp:278)    1: [&] { return value(n.c, top, cx); }  (fast_tc.cpp:353)
-let fast_tc1_structure : mut ram -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self f -> (
-    let which := ld32 m f;
-    let x := ld32 m (f + 4);
-    match which with
-      | 0 -> fast_tc1_b m self x
-      | _ -> (
-        let top := ld32 m (f + 8);
-        let cx := ld64 m (f + 16);
-        fk_value m self x top cx
-      )
+let fast_tc1_structure : mut ram -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self wx_top cx -> (
+    let wx := u32 (wx_top & 0xffffffff);
+    let x := wx & 0x7fffffff;
+    match wx < 0x80000000 with
+      | true -> fast_tc1_b m self x
+      | false -> fk_value m self x (u32 (wx_top >> 32)) cx
   )
 
 // while (k < total && row_tag(row) == T_PI) { row = G.nodes[row].b; k++; }
@@ -623,8 +630,8 @@ let fast_tc1_proj_fields : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> 
 // As written: the parameters, then the fields before this one, of which
 // only those that its type mentions are made.  (fast_tc.cpp:218-236)
 let fast_tc1_proj_written :
-  mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self type_ sname idx structure c_info ind row total np na -> (
+  mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m self type_ sname idx wx_top cx c_info ind row total np na -> (
     let d := row_get_a m row;
     let save := m.fk_fsp_v;
     let t := fkf_alloc m total;
@@ -646,7 +653,7 @@ let fast_tc1_proj_written :
           | _ -> true
       );
     let s := match need with
-      | true -> fast_tc1_structure m self structure
+      | true -> fast_tc1_structure m self wx_top cx
       | false -> u32 0;
     fast_tc1_proj_fields m self t sname idx s 0;
     fkf_copy_val_rest m type_ (na - np) (t - idx) np;
@@ -660,8 +667,8 @@ let fast_tc1_proj_written :
   )
 
 // V FK::proj_type<FK::type_miss<true>(u32, const V*, u64)::<lambda()> >(V stype, u32 sname, u32 idx, (anonymous)* structure)  (fast_tc.cpp:190)
-let {pub} fk_proj_type : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self stype sname idx structure -> (
+let {pub} fk_proj_type : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self stype sname idx wx_top cx -> (
     let type_ := fk_whnf m self stype;
     (match vsub_max < idx with
       | true -> fast_tc1_bad_proj m
@@ -744,10 +751,10 @@ let {pub} fk_proj_type : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / all
       );
     match short with
       | true -> (
-        let s := fast_tc1_structure m self structure;
+        let s := fast_tc1_structure m self wx_top cx;
         fk_proj_type_slow m self type_ sname idx s prop_type
       )
-      | false -> fast_tc1_proj_written m self type_ sname idx structure c_info ind row total np na
+      | false -> fast_tc1_proj_written m self type_ sname idx wx_top cx c_info ind row total np na
   )
 
 // if (tag(r) != V_PI) fast_fail("invalid projection");
@@ -834,17 +841,11 @@ let {pub} fk_proj_type_slow : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> bool
 // case V_PROJ  (fast_tc.cpp:278)
 let fast_tc1_miss_proj : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self v -> (
-    let top := stack_top m;
-    let f := stack_alloc m 24;
-    st32 m f 0;
-    st32 m (f + 4) v;
     let idx := fk_field m self v;
     let b := fast_tc1_b m self v;
     let stype := fk_type_of m self b;
     let sname := fast_tc1_a m self v;
-    let r := fk_proj_type m self stype sname idx f;
-    stack_release m top;
-    r
+    fk_proj_type m self stype sname idx (u64 v) 0
   )
 
 // for (u32 i = 0; i < 2 * k - 1; i++) newest = rest(v)[i] > newest ? rest(v)[i] : newest;
@@ -1074,16 +1075,8 @@ let fast_tc1_type_of_value : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc,
 // case T_PROJ  (fast_tc.cpp:352-353)
 let fast_tc1_miss_row_proj : mut ram -> u64 -> bool -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self chk a b c top cx -> (
-    let sp := stack_top m;
-    let f := stack_alloc m 24;
-    st32 m f 1;
-    st32 m (f + 4) c;
-    st32 m (f + 8) top;
-    st64 m (f + 16) cx;
     let stype := fast_tc1_typed m self chk c top cx;
-    let r := fk_proj_type m self stype a b f;
-    stack_release m sp;
-    r
+    fk_proj_type m self stype a b (u64 (c | 0x80000000) | (u64 top << 32)) cx
   )
 
 // type_lam<CHK>. Without CHK it is just the value (fast_tc.cpp:607-608), which is what
@@ -1096,23 +1089,12 @@ let fast_tc1_type_lam_any : mut ram -> u64 -> bool -> u32 -> u32 -> u64 -> u32 /
 // bool is_eager_reduce(u32 row)  (fast_tc.cpp:362)
 let {pub} fast_tc_is_eager_reduce : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m row -> (
-    // eagerReduce applied to its type and value
-    let (w0, row1) := row_get_wa m row;
-    match decide_bool ((w0 & 15) = t_app) with
-      | false -> false
-      | true -> (
-        let (w1, row2) := row_get_wa m row1;
-        match decide_bool ((w1 & 15) = t_app) with
-          | false -> false
-          | true -> (
-            let (w2, a) := row_get_wa m row2;
-            match decide_bool ((w2 & 15) = t_const) with
-              | false -> false
-              | true -> (
-                let er := ld32 m (gv_wk + wellknown_eagerreduce);
-                decide_bool (a = er)
-              )
-          )
+    let a := ro_eager_head m row;
+    match decide_bool (a = none_) with
+      | true -> false
+      | false -> (
+        let er := ld32 m (gv_wk + wellknown_eagerreduce);
+        decide_bool (a = er)
       )
   )
 
@@ -1121,9 +1103,9 @@ let fast_tc1_note_type : mut ram -> u64 -> u32 -> u32 -> () / state :=
   | m _ x ar -> match decide_bool ((ar & ~x & open_) = 0) with
     | false -> ()
     | true -> (
-      let ty := val_get_u32 m x 1;
+      let ty := tc_val_u32 m x 1;
       let nw := (ty & ~(id_mask | ty_checked)) | ar | ty_checked;
-      val_set_u32 m x 1 nw
+      tc_val_set_u32 m x 1 nw
     )
 
 // V FK::type_valued(u32 row, const V* top, u64 cx, V x, bool all)  (fast_tc.cpp:371)
@@ -1375,86 +1357,6 @@ let {pub} fk_type_twice : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / al
       )
   )
 
-// while (row_tag(fn) == T_APP) { n++; fn = G.nodes[fn].a; }
-// Cache current slab slice (cur_s, cur_sl) so consecutive spine hops stay in registers!
-let fast_tc1_spine_count_c : ref (slice (vec u32)) -> u32 -> ref (slice u32) -> u32 -> u32 -> (u32, u32) / diverge :=
-  | slabs cur_s ns n fn -> (
-    let i := fn << 1;
-    let s := i >> 21;
-    let o := i & 0x1fffff;
-    match decide_bool (s = cur_s) with
-      | true -> match o + 1 < slice.len ns with
-        | true -> match decide_bool ((ns[o] & 15) = t_app) with
-          | false -> (n, fn)
-          | true -> fast_tc1_spine_count_c slabs cur_s ns (n + 1) ns[o + 1]
-        | false -> (n, fn)
-      | false -> match s < slice.len slabs with
-        | false -> (n, fn)
-        | true -> (
-          let ns2 := vec.view (ref slabs[s]);
-          match o + 1 < slice.len ns2 with
-            | true -> match decide_bool ((ns2[o] & 15) = t_app) with
-              | false -> (n, fn)
-              | true -> fast_tc1_spine_count_c slabs s ns2 (n + 1) ns2[o + 1]
-            | false -> (n, fn)
-        )
-  )
-
-let fast_tc1_spine_count_s : ref (slice (vec u32)) -> u32 -> u32 -> (u32, u32) / diverge :=
-  | slabs n fn -> (
-    let i := fn << 1;
-    let s := i >> 21;
-    match s < slice.len slabs with
-      | false -> (n, fn)
-      | true -> fast_tc1_spine_count_c slabs s (vec.view (ref slabs[s])) n fn
-  )
-
-let fast_tc1_spine_count : mut ram -> u32 -> u32 -> (u32, u32) / diverge :=
-  | m n fn -> match m.shared with
-    | true -> fast_tc1_spine_count_s (vec.view (ref (arc.view (ref m.ro)).nodes)) n fn
-    | false -> fast_tc1_spine_count_s (vec.view m.nodes) n fn
-
-// for (u32 r = row; k < n; r = G.nodes[r].a) ar[k++] = G.nodes[r].b;
-// Borrow shared/local nodes once and write directly into the frame slice.
-let fast_tc1_spine_all_s : ref (slice (vec u32)) -> mut (slice u32) -> u32 -> u32 -> () / state, diverge :=
-  | slabs fr r rem -> match rem with
-    | 0 -> ()
-    | _ -> (
-      let i := r << 1;
-      let s := i >> 21;
-      let o := i & 0x1fffff;
-      let (a, b) := match s < slice.len slabs with
-        | false -> (u32 0, u32 0)
-        | true -> (
-          let ns := vec.view (ref slabs[s]);
-          match o + 2 < slice.len ns with
-            | true -> (ns[o + 1], ns[o + 2])
-            | false -> (u32 0, u32 0)
-        );
-      let idx := rem - 1;
-      (match true with | _ when idx < slice.len fr -> (fr[idx] := b;) | _ -> ());
-      fast_tc1_spine_all_s slabs fr a idx
-    )
-
-let fast_tc1_spine_all_v : ref (slice (vec u32)) -> mut (vec u32) -> u32 -> u32 -> u32 -> () / state, diverge :=
-  | ns fvec ar r n when (n ≤ ar) ∧ (ar ≤ vec.len fvec) -> (
-    let fr := mut fvec[ar - n..ar];
-    fast_tc1_spine_all_s ns fr r n
-  )
-  | _ _ _ _ _ -> ()
-
-let fast_tc1_spine_all : mut ram -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
-  | m ar r _ n when (n ≤ ar) ∧ (ar ≤ vec.len m.fk_frame) -> match m.shared with
-    | true -> fast_tc1_spine_all_v (vec.view (ref (arc.view (ref m.ro)).nodes)) m.fk_frame ar r n
-    | false -> fast_tc1_spine_all_v (vec.view m.nodes) m.fk_frame ar r n
-  | m ar r k n -> match k < n with
-    | false -> ()
-    | true -> (
-      let (_, a, b) := row_get_wab m r;
-      fkf_set m ar k b;
-      fast_tc1_spine_all m ar a (k + 1) n
-    )
-
 // CHK && n == 1 && row_tag(fn) == T_LAM && (node_sup(G.nodes[fn].w) & SUP_OVF)  (fast_tc.cpp:501)
 let fast_tc1_is_redex : mut ram -> bool -> u32 -> u32 -> bool :=
   | m chk n fn -> match chk with
@@ -1489,17 +1391,25 @@ let fast_tc1_type_app : mut ram -> u64 -> bool -> u32 -> u32 -> u64 -> u32 / all
         sh
       )
       | false -> u32 0;
-    let (n, fn) := fast_tc1_spine_count m 0 row;
-    // An immediately applied lambda with a large frame need not become a closure.
-    match fast_tc1_is_redex m chk n fn with
-      | true -> fk_type_redex m self row top cx
-      | false -> (
-        let save := m.fk_fsp_v;
-        // The rows of the arguments, last first, on the native frame stack.
-        let ar := fkf_alloc m n;
-        fast_tc1_spine_all m ar row 0 n;
-        fast_tc1_type_app_rest m self chk top cx whole save n fn
+    let save := m.fk_fsp_v;
+    let (n, fn, fn_w) := ro_spine_push m save row;
+    match n with
+      | 0xffffffff -> (
+        let (n2, fn2) := ro_spine_count m 0 row;
+        match fast_tc1_is_redex m chk n2 fn2 with
+          | true -> fk_type_redex m self row top cx
+          | false -> (
+            let ar := fkf_alloc m n2;
+            ro_spine_all m ar row n2;
+            fast_tc1_type_app_rest m self chk top cx whole save n2 fn2
+          )
       )
+      | _ -> match chk ∧ decide_bool (n = 1) ∧ decide_bool ((fn_w & 15) = t_lam) ∧ (0 < (node_sup m fn_w & sup_ovf)) with
+        | true -> fk_type_redex m self row top cx
+        | false -> (
+          m.fk_fsp_v := save + n;
+          fast_tc1_type_app_rest m self chk top cx whole save n fn
+        )
   )
 
 // (fast_tc.cpp:503-572)
@@ -1513,7 +1423,7 @@ let fast_tc1_type_app_rest :
     let vals := match whole with
       | 0 -> u32 0
       | _ -> (
-        let ww := val_get_u32 m whole 0;
+        let ww := tc_val_u32 m whole 0;
         match decide_bool (((ww & 15) = v_app) ∧ (n ≤ (ww >> (vsub_shift & 31)))) with
           | true -> whole
           | false -> u32 0
@@ -2629,8 +2539,8 @@ let fk_def_eq_args_from : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> b
   | m self a b skip n i -> match i < n with
     | false -> true
     | true -> (
-      let xi := val_get_u32 m a (7 + i);
-      let yi := val_get_u32 m b (7 + i);
+      let xi := tc_val_u32 m a (7 + i);
+      let yi := tc_val_u32 m b (7 + i);
       let pass := match decide_bool (xi = yi) with
         | true -> true
         | false -> fk_skipped m skip n i;
