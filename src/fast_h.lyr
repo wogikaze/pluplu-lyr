@@ -251,15 +251,6 @@ let {pub} fk_const_place : mut ram -> u64 -> u64 -> u64 / fail escape :=
     slots + i * fkconstslot_sizeof
   )
 
-// FK::Loose* FK::loose_place(const vec::Key* key)  (fast.h:283)
-let {pub} fk_loose_place : mut ram -> u64 -> u64 -> u64 / fail escape :=
-  | m self key -> (
-    let loose := ld64 m (self + fk_loose);
-    let p := vec_place m key;
-    let mask := ld32 m (self + fk_loose_mask);
-    loose + (p & u64 mask)
-  )
-
 // u64 FK::steps_in_all()  (fast.h:331)
 let {pub} fk_steps_in_all : mut ram -> u64 -> u64 / fail escape :=
   | m self -> (
@@ -286,25 +277,6 @@ let {pub} fk_totals : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail 
     let used1 := tier_used m (self + fk_tier + tier_sizeof);
     let units := ld64 m (ret + faststats_units);
     st64 m (ret + faststats_units) (units + u64 (used0 + used1))
-  )
-
-// bool FK::is_id(V)  (fast.h:375)
-let {pub} fk_is_id : mut ram -> u64 -> u32 -> bool / fail escape :=
-  | m self v -> (
-    let open := fk_is_open m v;
-    let t := match open with
-      | true -> self + fk_tier + tier_sizeof
-      | false -> self + fk_tier;
-    match v with
-      | 4 -> true   // PH
-      | _ -> (
-        let first := ld32 m (t + tier_first);
-        let nl := match open with | false -> m.fk_cn_lim | true -> m.fk_on_lim;
-        let n := u32 (nl & 0xffffffff);
-        match true with
-          | _ when (first ≤ v) ∧ (v ≤ n) -> true
-          | _ -> false
-      )
   )
 
 // u32 FK::tag(V v)  (fast.h:383)
@@ -929,13 +901,6 @@ let {pub} fk_mark_k : mut ram -> u64 -> u32 -> u64 -> u32 :=
 let {pub} fk_mark : mut ram -> u64 -> u64 -> u32 :=
   | m self before -> fk_mark_k m self value before
 
-// bool FK::is_binder(V)  (fast.h:677)
-let {pub} fk_is_binder : mut ram -> u64 -> u32 -> bool :=
-  | m _ b -> (
-    let t := val_get_u32 m b 0 & 15;
-    decide_bool ((t = v_lam) ∨ (t = v_pi) ∨ (t = v_pilam))
-  )
-
 // V FK::dom(V b)  (fast.h:678)
 let {pub} fk_dom : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self b -> (
@@ -1012,13 +977,6 @@ let {pub} fk_tick : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
 // bool FK::spent()  (fast.h:709)
 let {pub} fk_spent : mut ram -> u64 -> bool :=
   | m _ -> m.fk_sstop_v < m.fk_steps_v
-
-// bool FK::may_core(V v)  (fast.h:712)
-let {pub} fk_may_core : mut ram -> u64 -> u32 -> bool :=
-  | m _ v -> (
-    let w := val_get_u32 m v 0;
-    decide_bool ((w & 0x1E) = (v_app | vf_core))
-  )
 
 // V FK::whnf_core(V v, bool cheap_proj)  (fast.h:716)
 let {pub} fk_whnf_core : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=

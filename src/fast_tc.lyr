@@ -30,8 +30,9 @@ let env.package.const_wk_h.(wki_bytearray, wki_count, wki_nat, wki_string)
 let env.package.fast_eval.(
   fast_fail, fk_dom_miss, fk_eval_miss, fk_forget_reads, fk_grow_frame, fk_inst, fk_intern, fk_intern_1, fk_intern_2,
   fk_lvl, fk_mk_app, fk_mk_app_fwd, fk_mk_closure, fk_mk_levels, fk_mk_nat_bn, fk_mk_sub, fk_open_frame,
-  fk_reset_open, fk_reset_session, fk_sub_of, fk_value, fk_words,
+  fk_sub_of, fk_value, fk_words,
 )
+let env.package.fast_session.(fk_reset_open, fk_reset_session)
 let env.package.fast_h.(
   fk_arg, fk_body_reads0, fk_cached, fk_closed_row, fk_count_hit, fk_decl_of, fk_dom, fk_eval,
   fk_eval_decl, fk_eval_more, fk_field, fk_find, fk_get, fk_head, fk_info, fk_is_const, fk_is_const0, fk_is_delta,

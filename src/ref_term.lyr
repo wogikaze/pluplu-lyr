@@ -221,64 +221,6 @@ let rstore_add_node_move : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, st
       rstore_add_node_move m self old cap (i + 1)
     )
 
-// E RStore::add_node(u32 where, Node x, u32 let)  (ref_term.cpp:72)
-// x is the address of a Node (passed by value in C++)
-let {pub} rstore_add_node : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self where_ x let_ -> (
-    let count := vec_len m (self + rstore_n);
-    let most := ld32 m (self + rstore_most);
-    (match most ≤ count with
-      | true -> (match most < rstore_all with
-        | true -> fail out_of_fuel
-        | false -> (
-          let e := decline m "term store too large";
-          fail e
-        ))
-      | false -> ());
-    let id := vec_len m (self + rstore_n);
-    (match decide_bool (id = rstore_many) with
-      | false -> ()
-      | true -> (
-        // when_long is null or check.cpp's fetch_help
-        let when_long := ld64 m (self + rstore_when_long);
-        match when_long with
-          | 0 -> ()
-          | _ -> fetch_help m
-      ));
-    vec_push m (self + rstore_n) node_sizeof x;
-    vec_push32 m (self + rstore_first_app) 0;
-    let nm := ldb m (self + rstore_names_matter);
-    (match nm with
-      | false -> ()
-      | true -> (
-        let w := ld32 m (x + node_w);
-        let tg := node_tag m w;
-        let ln := match decide_bool (tg = t_let) with
-          | true -> let_
-          | false -> u32 0;
-        vec_push32 m (self + rstore_let_name) ln;
-        vec_push32 m (self + rstore_cls) id;
-        rstore_set_class m self id
-      ));
-    (match decide_bool (where_ = none_) with
-      | true -> ()
-      | false -> (
-        let grow := idtable_add m (self + rstore_cons) where_ id;
-        match grow with
-          | false -> ()
-          | true -> (
-            let top := stack_top m;
-            let old := stack_alloc m idtable_old_sizeof;
-            idtable_regrow m (self + rstore_cons) old;
-            let cap := idtable_old_cap m old;
-            rstore_add_node_move m self old cap 0;
-            idtable_regrown m old;
-            stack_release m top
-          )
-      ));
-    id
-  )
-
 // Fast hoisted probe loop for RStore::intern (ref_term.cpp:95-105)
 let rstore_intern_find_loop :
   mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool -> bool -> (u32, u32) / alloc, state, diverge, fail escape :=

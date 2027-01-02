@@ -814,7 +814,7 @@ let may_be_native_find : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, sta
         | false -> may_be_native_find m fs n name (i + 1)
     )
 
-let wk_sync_native : mut ram -> () / state, fail escape :=
+let {pub} wk_sync_native : mut ram -> () / state, fail escape :=
   | m -> (
     m.wk_v[0] := ld32 m (gv_wk + wellknown_nat_add);
     m.wk_v[1] := ld32 m (gv_wk + wellknown_nat_sub);
@@ -1848,7 +1848,7 @@ let loose_val : u64 := 56
 // FK::FIELD_ROWS (fast.h:744). consts.txt calls it fk_field_rows, which is also the
 // name of the offset of the member field_rows.
 let field_rows_count : u64 := 1024
-let field_rows_offset : u64 := 16376
+let {pub} field_rows_offset : u64 := 16376
 
 // the rest of sub_of, when the substitution is not known yet (fast_eval.cpp:610)
 let fk_sub_of_make : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
@@ -3120,13 +3120,13 @@ let fk_zero_u64_slice : mut (slice u64) -> u32 -> u32 -> () / state, diverge :=
   )
   | _ _ _ -> ()
 
-let fk_zero_u64_vec : mut (vec u64) -> () / state, diverge :=
+let {pub} fk_zero_u64_vec : mut (vec u64) -> () / state, diverge :=
   | xs -> (
     let len := vec.len xs;
     fk_zero_u64_slice (mut xs[0..len]) 0 len
   )
 
-let fk_init_u64_zeros : mut (vec u64) -> u32 -> () / alloc, state, diverge, fail escape :=
+let {pub} fk_init_u64_zeros : mut (vec u64) -> u32 -> () / alloc, state, diverge, fail escape :=
   | xs want -> (
     let len := vec.len xs;
     fk_zero_u64_slice (mut xs[0..len]) 0 len;
@@ -3317,189 +3317,6 @@ let {pub} fk_inst : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge,
 let {pub} fk_large_pages : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> stb m (self + fk_modest) false
 
-// while (k < 24 && G.nnodes >> k) k++ (fast_eval.cpp:1130)
-let fk_init_size : mut ram -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m k -> match k < 24 with
-    | false -> k
-    | true -> (
-      let nnodes := ld32 m (gv_g + store_nnodes);
-      match nnodes >> (k & 31) with
-        | 0 -> k
-        | _ -> fk_init_size m (k + 1)
-    )
-
-// the body of for (Tier& T : tier) (fast_eval.cpp:1134)
-let fk_init_tier : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m t -> (
-    let bits := ld32 m (t + tier_base_bits);
-    tab_init m t bits;
-    let first := ld32 m (t + tier_first);
-    let is_open := open_ ≤ first;
-    let nl := (u64 first << 32) | u64 first;
-    (match is_open with | false -> (m.fk_cn_lim := nl;) | true -> (m.fk_on_lim := nl;));
-    st32 m (t + tier_lim) first;
-    st32 m (t + tier_n) first
-  )
-
-// FK::init, fast_eval.cpp. Places has six consecutive u32 fields.
-let fk_cache_bits : mut ram -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m full count i when (i < 6) ∧ ((count = 1) ∨ (i < count)) -> (
-    let j := match count with | 1 -> u64 0 | _ -> i;
-    let x := ld32 m (env_evc + 8 + j * 8);
-    let bits := match x with
-      | 0 -> u32 1
-      | _ when 24 < x -> u32 24
-      | _ -> x;
-    st32 m (full + i * 4) bits;
-    fk_cache_bits m full count (i + 1)
-  )
-  | _ _ _ _ -> ()
-
-let fk_cap_tier : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m t cap -> (
-    let end_ := ld32 m (t + tier_end);
-    let first := ld32 m (t + tier_first);
-    match cap < (end_ - first) with
-      | false -> ()
-      | true -> st32 m (t + tier_end) (first + cap)
-  )
-
-// init from the level, substitution and read-set tables on (fast_eval.cpp:1143)
-let fk_init_caches : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self k -> (
-    // The level, substitution and read-set tables also grow on demand.
-    // Avoid clearing three full tables on a file with only a few rows.
-    let low := match k < 12 with
-      | true -> k
-      | false -> u32 12;
-    let cap := u32 1 << (low & 31);
-    htab_init m (self + fk_lt) cap;
-    htab_init m (self + fk_subt) cap;
-    htab_init m (self + fk_bigt) 256;
-    htab_init m (self + fk_strt) 256;
-    st32 m (self + fk_rd_mask) (cap - 1);
-    let rds := xmalloc m (u64 cap * fkrdslot_sizeof);
-    st64 m (self + fk_rds) rds;
-    memset m rds 0xFF (u64 cap * fkrdslot_sizeof);
-    (match ld64 m env_pb with
-      | 3 -> (
-        let probe := self + fk_probe;
-        let x := ld64 m (env_pb + 8);
-        let y := ld64 m (env_pb + 16);
-        let z := ld64 m (env_pb + 24);
-        st64 m (probe + probebudget_start) x;
-        st64 m (probe + probebudget_short) y;
-        st64 m (probe + probebudget_earn16) z
-      )
-      | _ -> ());
-    let full := self + fk_full;
-    let count := ld64 m env_evc;
-    fk_cache_bits m full count 0;
-    st64 m (self + fk_shut) 0;
-    st64 m (self + fk_loose) 0;
-    st64 m (self + fk_lvc) 0;
-    st64 m (self + fk_llc) 0;
-    st64 m (self + fk_named) 0;
-    st64 m (self + fk_cvc) 0;
-    st64 m (self + fk_eq_last) 0;
-    fk_init_u64_zeros m.fk_ff 1536;
-    fk_init_u64_zeros m.fk_fr 3072;
-    m.fk_fr_used := false;
-    st64 m (self + field_rows_offset) 0;
-    let _ := fk_set_places m self k;
-    st32 m (self + fk_closed_limit) (u32 3 << 20);      // 24 MB
-    st32 m (self + fk_open_limit) (u32 3 << 18);        // 6 MB
-    st32 m (self + fk_large) (u32 1 << 23);             // 64 MB
-    (match ld64 m env_values with
-      | 0 -> ()
-      | n -> (
-        let x := ld32 m (env_values + 8);
-        let y := match n with | 1 -> x | _ -> ld32 m (env_values + 16);
-        st32 m (self + fk_closed_limit) x;
-        st32 m (self + fk_open_limit) y;
-        match n with
-          | 3 -> (
-            let z := ld32 m (env_values + 24);
-            st32 m (self + fk_large) z
-          )
-          | _ -> ()
-      ));
-    (match ld64 m env_cap with
-      | 0 -> ()
-      | _ -> (
-        let limit := ld32 m (env_cap + 8);
-        fk_cap_tier m (self + fk_tier) limit;
-        fk_cap_tier m (self + fk_tier + tier_sizeof) limit
-      ));
-    let steps := setting_or m env_steps 0xffffffffffffffff;
-    st64 m (self + fk_step_limit) steps;
-    fk_reset_session m self
-  )
-
-// void FK::init()  (fast_eval.cpp:1105)
-let {pub} fk_init : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
-    let limit := ld64 m gv_g_stack_limit;
-    st64 m (self + fk_stack_limit) limit;
-    st64 m (self + fk_names + names_arena) (self + fk_arena);
-    levels_init m (self + fk_l) (self + fk_names);
-    // From the start of a large page on, with one more behind. In a small file the
-    // stores begin a little before the end of a first one, which is not asked for:
-    // to clear large pages would take longer than all the rest.
-    let nnodes := ld32 m (gv_g + store_nnodes);
-    let modest := nnodes < 65536;
-    stb m (self + fk_modest) modest;
-    st64 m (self + fk_mem) 0;
-    st64 m (self + fk_near_lines) 0;
-    st64 m (self + fk_tier + tier_blocks) 0;
-    st64 m (self + fk_tier + tier_sizeof + tier_blocks) 0;
-    let skip : u32 := 8;               // so that no value is where the places not in use point
-    let first0 : u32 := 8;             // below: "none" and the placeholder
-    st32 m (self + fk_tier + tier_first) first0;
-    st32 m (self + fk_tier + tier_end) open_;
-    st32 m (self + fk_tier + tier_sizeof + tier_first) (open_ + skip);
-    st32 m (self + fk_tier + tier_sizeof + tier_end) (u32 1 << (id_bits & 31));
-    val_init_tiers m;
-    fk_nl_reset m;
-    (match modest with
-      | true -> ()
-      | false -> fk_large_pages m self);
-    // Tables as large as the export gives reason to: clearing them is what
-    // takes longest in a small file. See full_caches.
-    let k := fk_init_size m 6;
-    let bits0 := match k + 1 < 19 with
-      | true -> k + 1
-      | false -> u32 19;
-    st32 m (self + fk_tier + tier_base_bits) bits0;
-    let bits1 := match k + 1 < 17 with
-      | true -> k + 1
-      | false -> u32 17;
-    st32 m (self + fk_tier + tier_sizeof + tier_base_bits) bits1;
-    fk_init_tier m (self + fk_tier);
-    fk_init_tier m (self + fk_tier + tier_sizeof);
-    st64 m (self + fk_fbase) 0;
-    st64 m (self + fk_fend) 0;
-    st64 m (self + fk_fsp) 0;
-    m.fk_fsp_v := fkf_bottom;
-    m.fk_decls_p := ld64 m (gv_g + store_decls);
-    wk_sync_native m;
-    store_sync_native m;
-    vec.truncate 0 m.fk_rec;
-    fk_init_caches m self k
-  )
-
-// void FK::start_over()  (fast_eval.cpp:1195)
-let {pub} fk_start_over : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
-    let limit := ld64 m gv_g_stack_limit;
-    st64 m (self + fk_stack_limit) limit;
-    st32 m (self + fk_hidden_n) 0;
-    st32 m (self + fk_hidden_at) 0;
-    m.fk_hidden_n_v := 0;
-    m.fk_hidden_at_v := 0;
-    fk_reset_session m self
-  )
-
 // Port of pluplu's fast_eval.cpp (lines 1205 to 1284).
 
 
@@ -3548,112 +3365,3 @@ let {pub} fk_clear_open_caches : mut ram -> u64 -> () / alloc, state, diverge, f
 // void FK::clear_closed_caches()  (fast_eval.cpp:1222)
 let {pub} fk_clear_closed_caches : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m _ -> fkc_clear_closed m
-
-// void FK::reset_open()  (fast_eval.cpp:1230)
-let {pub} fk_reset_open : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
-    genmap_clear m (self + fk_wide_seen);
-    st32 m (self + fk_sized_list) 0;
-    let t := self + fk_tier + tier_sizeof;
-    let st := self + fk_st;
-    let resets := ld64 m (st + faststats_open_resets);
-    st64 m (st + faststats_open_resets) (resets + 1);
-    let made := ld32 m (t + tier_made);
-    let values := ld64 m (st + faststats_values);
-    st64 m (st + faststats_values) (values + u64 made);
-    let opens := ld64 m (st + faststats_opens);
-    st64 m (st + faststats_opens) (opens + u64 made);
-    let used := tier_used m t;
-    let units := ld64 m (st + faststats_units);
-    st64 m (st + faststats_units) (units + u64 used);
-    fk_clear_tier m self t;
-    fk_clear_open_caches m self;
-    fkm_clear m 1;
-    genmap_clear m (self + fk_unit_like + genmap_sizeof);
-    fkm_clear m 2;
-    fkm_clear m 3;
-    fkm_open_clear m;
-    fkm_clear m 4
-  )
-
-// FK::FIELD_ROWS and FK::field_rows share a generated name (fast.h:744).
-
-// fast_eval.cpp:1275
-let fk_reset_session_wkv : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self i -> match i < wki_count with
-    | false -> ()
-    | true -> (
-      st32 m (self + fk_wkv + u64 i * 4) 0;
-      fk_reset_session_wkv m self (i + 1)
-    )
-
-// fast_eval.cpp:1282
-let fk_reset_session_canon : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self pre i -> match i < 64 with
-    | false -> ()
-    | true -> (
-      let name := names_num m (self + fk_names) pre (u64 i);
-      let param := levels_param m (self + fk_l) name;
-      vec_push32 m (self + fk_canon) param;
-      fk_reset_session_canon m self pre (i + 1)
-    )
-
-// void FK::reset_session()  (fast_eval.cpp:1248)
-let {pub} fk_reset_session : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
-    let top := stack_top m;
-    let st := self + fk_st;
-    let resets := ld64 m (st + faststats_resets);
-    st64 m (st + faststats_resets) (resets + 1);
-    st32 m (self + fk_tasks_seen) 0;
-    m.fk_decls_p := ld64 m (gv_g + store_decls);
-    wk_sync_native m;
-    store_sync_native m;
-    vec.truncate 0 m.fk_rec;
-    fk_reset_open m self;
-    let t := self + fk_tier;
-    let made := ld32 m (t + tier_made);
-    let values := ld64 m (st + faststats_values);
-    st64 m (st + faststats_values) (values + u64 made);
-    let used := tier_used m t;
-    let units := ld64 m (st + faststats_units);
-    st64 m (st + faststats_units) (units + u64 used);
-    fk_clear_tier m self t;
-    arena_reset m (self + fk_arena);
-    names_reset m (self + fk_names);
-    levels_reset m (self + fk_l);
-    vec_clear m (self + fk_lp);
-    htab_clear m (self + fk_lt);
-    vec_clear m (self + fk_subs);
-    htab_clear m (self + fk_subt);
-    vec_clear m (self + fk_bigs);
-    vec_clear m (self + fk_strs);
-    htab_clear m (self + fk_bigt);
-    htab_clear m (self + fk_strt);
-    fkm_clear m 0;
-    genmap_clear m (self + fk_unit_like);
-    genmap_clear m (self + fk_c_major);
-    fks_trunc m 0;
-    fk_clear_closed_caches m self;
-    // The field rows depend on which constructors are there.
-    (match m.fk_fr_used with
-      | false -> ()
-      | true -> (
-        fk_zero_u64_vec m.fk_fr;
-        m.fk_fr_used := false;
-      ));
-    fk_reset_session_wkv m self 0;
-    vec_push32 m (self + fk_lp) 0; // the empty level list at offset 0
-    let sub := stack_alloc m fksub_sizeof;
-    st64 m (sub + fksub_names) 0;
-    st32 m (sub + fksub_n) 0;
-    st32 m (sub + fksub_list) 0;
-    vec_push m (self + fk_subs) fksub_sizeof sub;
-    stack_release m top;
-    // Rename every declaration's parameters to worker names no file can spell.
-    vec_clear m (self + fk_canon);
-    let universe := lit m "universe";
-    let pre := names_priv m (self + fk_names) universe;
-    fk_reset_session_canon m self pre 0;
-    m.fk_eager_v := false;
-  )

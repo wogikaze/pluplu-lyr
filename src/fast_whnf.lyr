@@ -1032,14 +1032,6 @@ let ind_lookup : mut ram -> u64 -> u64 -> u64 -> option rec_info / alloc, state,
         | _ -> none
   )
 
-// Is there a rec_info for rec_ in its slot now?
-let ind_ready : mut ram -> u64 -> u64 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self rec_ hidden -> match ind_known m self rec_ hidden with
-    | true -> true
-    | false -> match ind_lookup m self rec_ hidden with
-      | none -> false
-      | some _ -> true
-
 // V FK::ind_reduce(V v, bool cheap_proj)  (fast_whnf.cpp:188); 0 = false
 let {pub} fk_ind_reduce : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
   | m self v cheap_proj -> (
@@ -1124,15 +1116,6 @@ let {pub} fk_quot_reduce : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge,
           | true -> quot_reduce_at m self v 4 3
           | false -> 0
       )
-  )
-
-// V FK::reduce_rec(V v, bool cheap_proj)  (fast_whnf.cpp:273); 0 = false
-let {pub} fk_reduce_rec : mut ram -> u64 -> u32 -> bool -> u32 / alloc, state, diverge, fail escape :=
-  | m self v cheap_proj -> (
-    let na := fk_nargs m self v;
-    let rec_fn := fast_whnf_val_a m self v;
-    let (_, di, _, lvs) := val_get_wdab m rec_fn;
-    reduce_rec_at m self v na rec_fn di lvs cheap_proj
   )
 
 // The same for v = rec_fn a_1 .. a_na, rec_fn the constant di with the levels lvs.
@@ -1739,24 +1722,6 @@ let unfold_add_again : mut ram -> u64 -> u32 -> u32 -> bool :=
             decide_bool (hx = hv)
           )
           | _ -> false
-      )
-  )
-
-// is_open(v) && is_nat_op(v) && is_const0(head(v), WK.Nat_add)  (fast_whnf.cpp:470)
-let unfold_is_add : mut ram -> u64 -> u32 -> bool / fail escape :=
-  | m self v -> (
-    let op := fk_is_open m v;
-    match op with
-      | false -> false
-      | true -> (
-        let isop := fk_is_nat_op m self v;
-        match isop with
-          | false -> false
-          | true -> (
-            let h := fk_head m self v;
-            let add_ := m.wk_v[0];
-            fk_is_const0 m self h add_
-          )
       )
   )
 
@@ -2594,21 +2559,6 @@ let fk_read_field_lets :
     kept
   )
 
-// is_const(head(list), name) && lvls(head(list))[0] == 1
-let fk_reduce_list_head_is : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m self list_ name -> (
-    let hd := fk_head m self list_;
-    let c := fk_is_const m self hd name;
-    match c with
-      | false -> false
-      | true -> (
-        let hd_ := fk_head m self list_;
-        let ls := fk_lvls m self hd_;
-        let l0 := ld32 m ls;
-        decide_bool (l0 = 1)
-      )
-  )
-
 // nargs(list) == k && is_const(head(list), name) && lvls(head(list))[0] == 1
 let fk_reduce_list_shaped : mut ram -> u64 -> u32 -> u32 -> u32 -> bool / fail escape :=
   | m self list_ k name -> (
@@ -3108,33 +3058,6 @@ let fk_reduce_list_which_op : mut ram -> u32 -> u32 / fail escape :=
         match decide_bool (name = concat_) with
           | true -> 3
           | false -> 4
-      )
-  )
-
-// bool FK::reduce_list(V v, V* out)  (fast_whnf.cpp:785)
-let {pub} fk_reduce_list : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m self v out_ -> (
-    let (vw, f) := val_get_wa m v;
-    match decide_bool ((vw & 15) = v_app) with
-      | false -> false
-      | true -> (
-        let (fw, name) := val_get_wa m f;
-        match decide_bool ((fw & 15) = v_const) with
-          | false -> false
-          | true -> (
-            let na := vw >> (vsub_shift & 31);
-            let which := fk_reduce_list_which m self na f name;
-            match which with
-              | 0 -> false
-              | 1 -> fk_reduce_list_elem_run m self v f out_
-              | 2 -> fk_reduce_length m self v out_
-              | _ -> (
-                let alpha := fk_arg m self v 0;
-                match which with
-                  | 3 -> fk_reduce_list_concat m self v f alpha out_
-                  | _ -> fk_reduce_list_get m self v f name alpha out_
-              )
-          )
       )
   )
 

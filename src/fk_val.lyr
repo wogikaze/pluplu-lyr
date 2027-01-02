@@ -391,66 +391,14 @@ let {pub} val_set_u32 : mut ram -> u32 -> u32 -> u32 -> () / state :=
     )
 
 // Specialized fast field helpers
-let {pub} val_get_w : mut ram -> u32 -> u32 :=
-  | m v -> val_get_u32 m v 0
-
-let {pub} val_get_ty : mut ram -> u32 -> u32 :=
-  | m v -> val_get_u32 m v 1
-
-let {pub} val_get_core : mut ram -> u32 -> u32 :=
-  | m v -> val_get_u32 m v 2
-
-let {pub} val_get_corec : mut ram -> u32 -> u32 :=
-  | m v -> val_get_u32 m v 3
-
 let {pub} val_get_cod : mut ram -> u32 -> u32 :=
   | m v -> val_get_u32 m v 4
-
-let {pub} val_get_done : mut ram -> u32 -> u32 :=
-  | m v -> val_get_u32 m v 5
 
 let {pub} val_get_a : mut ram -> u32 -> u32 :=
   | m v -> val_get_u32 m v 6
 
-let {pub} val_get_b : mut ram -> u32 -> u32 :=
-  | m v -> val_get_u32 m v 7
-
 let {pub} val_get_rest : mut ram -> u32 -> u32 -> u32 :=
   | m v i -> val_get_u32 m v (7 + i)
-
-let {pub} val_get_ab : mut ram -> u32 -> u64 :=
-  | m v -> match v < open_ with
-    | true -> (
-      let i0 := v << 1;
-      match true with
-        | _ when (i0 < 0xfffffff0) ∧ (i0 + 7 < vec.len m.fk_c) ->
-          (u64 m.fk_c[i0 + 6] | (u64 m.fk_c[i0 + 7] << 32))
-        | _ -> 0
-    )
-    | false -> (
-      let i0 := (v & (open_ - 1)) << 1;
-      match true with
-        | _ when (i0 < 0xfffffff0) ∧ (i0 + 7 < vec.len m.fk_o) ->
-          (u64 m.fk_o[i0 + 6] | (u64 m.fk_o[i0 + 7] << 32))
-        | _ -> 0
-    )
-
-let {pub} val_get_info : mut ram -> u32 -> u64 :=
-  | m v -> match v < open_ with
-    | true -> (
-      let i0 := v << 1;
-      match true with
-        | _ when (i0 < 0xfffffff0) ∧ (i0 + 9 < vec.len m.fk_c) ->
-          (u64 m.fk_c[i0 + 8] | (u64 m.fk_c[i0 + 9] << 32))
-        | _ -> 0
-    )
-    | false -> (
-      let i0 := (v & (open_ - 1)) << 1;
-      match true with
-        | _ when (i0 < 0xfffffff0) ∧ (i0 + 9 < vec.len m.fk_o) ->
-          (u64 m.fk_o[i0 + 8] | (u64 m.fk_o[i0 + 9] << 32))
-        | _ -> 0
-    )
 
 let {pub} val_get_wa : mut ram -> u32 -> (u32, u32) :=
   | m v -> match v < open_ with
@@ -562,70 +510,6 @@ let {pub} val_get_wab : mut ram -> u32 -> (u32, u32, u32) :=
         | _ when (i0 < 0xfffffff0) ∧ (i0 + 7 < vec.len m.fk_o) ->
           (m.fk_o[i0], m.fk_o[i0 + 6], m.fk_o[i0 + 7])
         | _ -> (0, 0, 0)
-    )
-
-let {pub} val_tag : mut ram -> u32 -> u32 :=
-  | m v -> val_get_u32 m v 0 & 15
-
-let {pub} val_is_const : mut ram -> u32 -> u32 -> bool :=
-  | m v name -> (
-    let (w, a) := val_get_wa m v;
-    decide_bool (((w & 15) = v_const) ∧ (a = name))
-  )
-
-let {pub} val_is_const0 : mut ram -> u32 -> u32 -> bool :=
-  | m v name -> (
-    let (w, a, b) := val_get_wab m v;
-    decide_bool (((w & 15) = v_const) ∧ (a = name) ∧ (b = 0))
-  )
-
-let {pub} val_is_pi : mut ram -> u32 -> bool :=
-  | m v -> (
-    let t := val_get_u32 m v 0 & 15;
-    decide_bool ((t = v_pi) ∨ (t = v_pilam))
-  )
-
-let {pub} val_head : mut ram -> u32 -> u32 :=
-  | m v -> (
-    let (w, a) := val_get_wa m v;
-    match decide_bool ((w & 15) = v_app) with
-      | true -> a
-      | false -> v
-  )
-
-let {pub} val_nargs : mut ram -> u32 -> u32 :=
-  | m v -> (
-    let w := val_get_u32 m v 0;
-    match decide_bool ((w & 15) = v_app) with
-      | true -> w >> (vsub_shift & 31)
-      | false -> 0
-  )
-
-let {pub} val_arg : mut ram -> u32 -> u32 -> u32 :=
-  | m v i -> match v < open_ with
-    | true -> (
-      let i0 := v << 1;
-      match true with
-        | _ when i0 < vec.len m.fk_c -> (
-          let w := m.fk_c[i0];
-          let idx := i0 + 7 + ((w >> (vsub_shift & 31)) - 1 - i);
-          match true with
-            | _ when idx < vec.len m.fk_c -> m.fk_c[idx]
-            | _ -> 0
-        )
-        | _ -> 0
-    )
-    | false -> (
-      let i0 := (v & (open_ - 1)) << 1;
-      match true with
-        | _ when i0 < vec.len m.fk_o -> (
-          let w := m.fk_o[i0];
-          let idx := i0 + 7 + ((w >> (vsub_shift & 31)) - 1 - i);
-          match true with
-            | _ when idx < vec.len m.fk_o -> m.fk_o[idx]
-            | _ -> 0
-        )
-        | _ -> 0
     )
 
 // Compare k u64 words starting at Val+24 against q[0..k] in ram.
