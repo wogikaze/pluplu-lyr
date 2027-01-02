@@ -1056,14 +1056,6 @@ let {pub} rstore_rebuild_vals :
       | false -> rstore_mk_mdata m self a)
     | _ -> e
 
-// E RStore::rebuild(E e, const Node* x, u32 a, u32 b, u32 c)  (ref_term.cpp:315)
-let {pub} rstore_rebuild : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self e x a b c -> (
-    let wa := ld64 m x;
-    let bc := ld64 m (x + 8);
-    rstore_rebuild_vals m self e (u32 (wa & 0xffffffff)) (u32 (wa >> 32)) (u32 (bc & 0xffffffff)) (u32 (bc >> 32)) a b c
-  )
-
 // ref_term.cpp:337-347, past the first test and inside CHECK_STACK
 let rstore_inst_rec_body : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e offset s1 -> (

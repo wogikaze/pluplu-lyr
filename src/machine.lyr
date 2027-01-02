@@ -689,18 +689,58 @@ let {pub} ro_level_info : ref ram -> u32 -> u32 -> (u32, u32, u8) :=
       | false -> (0, 0, 0)
   )
 
-let {pub} cursor_new : () -> arc (atomic u32) / alloc, state, fail escape :=
-  | () -> match with attempt (arc.new (atomic.new 0)) with
-    | ok a -> a
-    | err _ -> fail no_memory
+let {pub} par_sched := (
+  large : atomic u32,
+  c0 : atomic u32, c1 : atomic u32, c2 : atomic u32, c3 : atomic u32,
+  c4 : atomic u32, c5 : atomic u32, c6 : atomic u32, c7 : atomic u32,
+  h0 : u32, h1 : u32, h2 : u32, h3 : u32, h4 : u32, h5 : u32, h6 : u32, h7 : u32,
+)
 
-let {pub} cursor_clone : ref (arc (atomic u32)) -> arc (atomic u32) / state, fail escape :=
+let {pub} sched_new : u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> arc par_sched / alloc, state, fail escape :=
+  | b0 b1 b2 b3 b4 b5 b6 b7 b8 -> (
+    let s := par_sched (
+      large := atomic.new 0,
+      c0 := atomic.new b0, c1 := atomic.new b1, c2 := atomic.new b2, c3 := atomic.new b3,
+      c4 := atomic.new b4, c5 := atomic.new b5, c6 := atomic.new b6, c7 := atomic.new b7,
+      h0 := b1, h1 := b2, h2 := b3, h3 := b4, h4 := b5, h5 := b6, h6 := b7, h7 := b8,
+    );
+    match with attempt (arc.new s) with
+      | ok a -> a
+      | err _ -> fail no_memory
+  )
+
+let {pub} sched_clone : ref (arc par_sched) -> arc par_sched / state, fail escape :=
   | r -> match with attempt (arc.clone r) with
     | ok a -> a
     | err _ -> fail no_memory
 
-let {pub} cursor_next : ref (arc (atomic u32)) -> u32 -> u32 / sync :=
-  | c step -> atomic.fetch_add (arc.view c) step relaxed
+let {pub} sched_next_large : ref (arc par_sched) -> u32 / sync :=
+  | s -> atomic.fetch_add (ref (arc.view s).large) 1 relaxed
+
+let sched_take_at : ref (atomic u32) -> u32 -> u32 -> (u32, u32) / sync :=
+  | cell lim step -> match atomic.load cell relaxed < lim with
+    | false -> (0, 0)
+    | true -> (
+      let lo := atomic.fetch_add cell step relaxed;
+      match lo < lim with
+        | false -> (0, 0)
+        | true -> (
+          let hi := match (lim - lo) < step with | true -> lim | false -> lo + step;
+          (lo, hi)
+        )
+    )
+
+let {pub} sched_take : ref (arc par_sched) -> u32 -> u32 -> (u32, u32) / sync :=
+  | s lane step -> match lane with
+    | 0 -> sched_take_at (ref (arc.view s).c0) (arc.view s).h0 step
+    | 1 -> sched_take_at (ref (arc.view s).c1) (arc.view s).h1 step
+    | 2 -> sched_take_at (ref (arc.view s).c2) (arc.view s).h2 step
+    | 3 -> sched_take_at (ref (arc.view s).c3) (arc.view s).h3 step
+    | 4 -> sched_take_at (ref (arc.view s).c4) (arc.view s).h4 step
+    | 5 -> sched_take_at (ref (arc.view s).c5) (arc.view s).h5 step
+    | 6 -> sched_take_at (ref (arc.view s).c6) (arc.view s).h6 step
+    | 7 -> sched_take_at (ref (arc.view s).c7) (arc.view s).h7 step
+    | _ -> (0, 0)
 
 let {pub} ro_clone : ref (arc ro_store) -> arc ro_store / state, fail escape :=
   | r -> match with attempt (arc.clone r) with
@@ -1046,9 +1086,6 @@ let st64_shared : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail esca
 // of w for an address that was not given out, and for one below w_base, which wraps.
 let word_of : u64 -> u64 :=
   | a -> ((a - 64) >> 3) + 8192
-
-let word_of_m : ref ram -> u64 -> u64 :=
-  | m a -> ((a - w_base_of m) >> 3) + 8192
 
 let put_page : mut ram -> u32 -> u32 -> () / state, fail escape :=
   | m vp page when vp < vec.len m.pt -> (m.pt[vp] := page;)

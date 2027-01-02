@@ -8,8 +8,8 @@ let env.package.fast_info.(fast_info_init)
 let env.package.fast_tc.(fast_tc_init)
 let env.package.implicit.(implicit_init)
 let env.package.machine.(
-  bug, bug_number, bug_what, cstr, cursor_clone, cursor_new, escape, file_load, file_reserve, i32_of_u32, is_bug_at, ld64, ld8, made,
-  no_memory, quit, ram, ram_freeze, ram_new, ro_clone, say, st64, xmalloc,
+  bug, bug_number, bug_what, cstr, escape, file_load, file_reserve, i32_of_u32, is_bug_at, ld64, ld8, made,
+  no_memory, quit, ram, ram_freeze, ram_new, ro_clone, say, sched_clone, sched_new, st64, xmalloc,
 )
 let env.package.stream.(file_stream_init)
 let env.package.main.(main_check_finish, main_init, main_option, plu_main, plu_prep, plu_prepare)
@@ -144,7 +144,7 @@ let run_par_check : mut ram -> ref par_plan -> i32 / clock, alloc, async, state,
     let ws := plan.ws;
     let stride := workerstate_stride;
     let snap := ram_freeze m;
-    let cur := cursor_new ();
+    let cur := sched_new plan.b0 plan.b1 plan.b2 plan.b3 plan.b4 plan.b5 plan.b6 plan.b7 plan.b8;
     let s0 := ro_clone (ref snap);
     let s1 := ro_clone (ref snap);
     let s2 := ro_clone (ref snap);
@@ -153,14 +153,14 @@ let run_par_check : mut ram -> ref par_plan -> i32 / clock, alloc, async, state,
     let s5 := ro_clone (ref snap);
     let s6 := ro_clone (ref snap);
     let s7 := ro_clone (ref snap);
-    let c0 := cursor_clone (ref cur);
-    let c1 := cursor_clone (ref cur);
-    let c2 := cursor_clone (ref cur);
-    let c3 := cursor_clone (ref cur);
-    let c4 := cursor_clone (ref cur);
-    let c5 := cursor_clone (ref cur);
-    let c6 := cursor_clone (ref cur);
-    let c7 := cursor_clone (ref cur);
+    let c0 := sched_clone (ref cur);
+    let c1 := sched_clone (ref cur);
+    let c2 := sched_clone (ref cur);
+    let c3 := sched_clone (ref cur);
+    let c4 := sched_clone (ref cur);
+    let c5 := sched_clone (ref cur);
+    let c6 := sched_clone (ref cur);
+    let c7 := sched_clone (ref cur);
     let outs : vec worker_out := mut (vec.empty ());
     with scope plan.threads
       let w0 := spawn (future (run_one_worker s0 c0 brk near_end far_brk format decls_p nnames (ws + 0 * stride) 0 plan.b8))

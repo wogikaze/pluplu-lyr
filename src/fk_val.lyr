@@ -202,39 +202,6 @@ let {pub} val_put : mut (vec u32) -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> b
   )
   | _ _ _ _ _ _ _ -> false
 
-// Whether the records at i and j are made of the same k words, at most four.
-// Slice borrows + k-1 folding eliminate per-turn vec header reloads and fold offsets into [base+disp].
-let {pub} val_same_slice : ref (slice u32) -> u32 -> u32 -> u32 -> bool :=
-  | xs i j k when (i < 0xfffffff0) ∧ (i + 16 ≤ slice.len xs) ∧ (j < 0xfffffff0) ∧ (j + 16 ≤ slice.len xs) ∧ (0 < k) -> (
-    let a := ref xs[i..i + 16];
-    let b := ref xs[j..j + 16];
-    let dw := u64 (a[0] ^ b[0]);
-    let d0 := (u64 a[6] | (u64 a[7] << 32)) ^ (u64 b[6] | (u64 b[7] << 32));
-    match dw | d0 with
-      | 0 -> (match k with
-        | 1 -> true
-        | _ -> (
-          let d1 := (u64 a[8] | (u64 a[9] << 32)) ^ (u64 b[8] | (u64 b[9] << 32));
-          match d1 with
-            | 0 -> (match k with
-              | 2 -> true
-              | _ -> (
-                let d2 := (u64 a[10] | (u64 a[11] << 32)) ^ (u64 b[10] | (u64 b[11] << 32));
-                match d2 with
-                  | 0 -> (match k with
-                    | 3 -> true
-                    | _ -> (
-                      let d3 := (u64 a[12] | (u64 a[13] << 32)) ^ (u64 b[12] | (u64 b[13] << 32));
-                      match d3 with | 0 -> true | _ -> false
-                    ))
-                  | _ -> false
-              ))
-            | _ -> false
-        ))
-      | _ -> false
-  )
-  | _ _ _ _ -> false
-
 // Memory for a record of k words at id, and for many that come after it.
 let {pub} val_reserve : mut ram -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m id k -> (

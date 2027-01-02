@@ -16,20 +16,9 @@ let pt_pair : ref (vec u32) -> u32 -> u32 -> (u32, u32, bool) :=
   | pt a b when (a < vec.len pt) ∧ (b < vec.len pt) -> (pt[a], pt[b], true)
   | _ _ _ -> (0, 0, false)
 
-let pt_one : ref (vec u32) -> u32 -> (u32, bool) :=
-  | pt a when a < vec.len pt -> (pt[a], true)
-  | _ _ -> (0, false)
-
 // u32 vec::count(u64 m)  (vec.h:66)
 let {pub} vec_count : mut ram -> u64 -> u32 :=
   | _ mask -> popcount64 mask
-
-// u64 vec::mum(u64 a, u64 b)  (vec.h:68)
-let {pub} vec_mum : mut ram -> u64 -> u64 -> u64 :=
-  | _ a b -> (
-    let r := u128 a * u128 b;
-    u64 (r & 0xffffffffffffffff) ^ u64 (r >> 64)
-  )
 
 let fast_mum : u64 -> u64 -> u64 :=
   | a b -> (
@@ -290,11 +279,6 @@ let {pub} vec_far_key : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> () / alloc
         st32 m (ret + 52) y
       )
   )
-
-// vec::Key vec::near_key(u64 m, const u32* src, u32 x, u32 y)  (vec.h:399)
-// ret is where the result goes, a vec::Key
-let {pub} vec_near_key : mut ram -> u64 -> u64 -> u32 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m mask src x y ret -> vec_far_key m mask src x y ret
 
 // u64 vec::place(const vec::Key* k)  (vec.h:400)
 let {pub} vec_place : mut ram -> u64 -> u64 / fail escape :=

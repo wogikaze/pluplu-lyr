@@ -119,12 +119,6 @@ let env.core.effect.(attempt, diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
 let env.core.num.(f64, u8, u32, u64)
 
-// NearLine (fast.h:159-163), which lay_fast_h does not have: u8 tag[12]; u32 n; u32 id[12]
-let nearline_bytes : u64 := 64
-let nearline_tag : u64 := 0
-let nearline_n : u64 := 12
-let nearline_id : u64 := 16
-
 // void fast_fail(const char* why)  (fast_eval.cpp:6)
 let {pub} fast_fail : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m why -> (

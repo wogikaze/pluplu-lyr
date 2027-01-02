@@ -67,7 +67,7 @@ let env.package.lay_wk_h.(wellknown_sizeof)
 let env.package.machine.(
   attempt_begin, attempt_end, bug, decline, decline_cstr, div32, escape, g_decline_msg, g_escape,
   i32_of_u32, is_rejected, ld32, ld64, ld8, ldb, left, lit, made, memcpy, memset, out_f64, out_of_fuel,
-  quit, ram, ram_fork_worker, ram_freeze, rejected, rejected_msg, ro_clone, cursor_next,
+  quit, ram, ram_fork_worker, ram_freeze, rejected, rejected_msg, ro_clone, par_sched, sched_next_large, sched_take,
   ro_store, say, say_cstr, st32, st64, st8,
   stack_alloc, stack_release, stack_top, stb, stderr_, strcmp, try_begin, try_end, u32_of_i32, unknown,
   xfree, xmalloc,
@@ -2873,7 +2873,7 @@ let worker_run_par : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail e
       )
   )
 
-let worker_range : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+let worker_range_skip_large : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m w t hi -> match t < hi with
     | false -> ()
     | true -> (
@@ -2881,31 +2881,67 @@ let worker_range : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, f
       match stop with
         | true -> ()
         | false -> (
-          worker_run_par m w t;
-          worker_range m w (t + 1) hi
+          let task := g_task m t;
+          (match ld8 m (task + task_large) with
+            | 0 -> worker_run_par m w t
+            | _ -> ());
+          worker_range_skip_large m w (t + 1) hi
         )
     )
 
-let worker_steal : mut ram -> u64 -> ref (arc (atomic u32)) -> u32 -> () / alloc, state, sync, diverge, fail escape :=
-  | m w cur ntasks -> (
-    let lo := cursor_next cur 128;
-    match lo < ntasks with
-      | false -> ()
-      | true -> (
-        let hi := match lo + 128 < ntasks with
-          | true -> lo + 128
-          | false -> ntasks;
-        worker_range m w lo hi;
-        match ldb m gv_g_has_rejection with
-          | true -> ()
-          | false -> worker_steal m w cur ntasks
-      )
+let worker_large_par : mut ram -> u64 -> ref (arc par_sched) -> u32 -> () / alloc, state, sync, diverge, fail escape :=
+  | m w sched nlarge -> match ldb m gv_g_has_rejection with
+    | true -> ()
+    | false -> (
+      let i := sched_next_large sched;
+      match i < nlarge with
+        | false -> ()
+        | true -> (
+          let t := vec_get32 m gv_g_large i;
+          worker_run_par m w t;
+          worker_large_par m w sched nlarge
+        )
+    )
+
+let worker_own_lane : mut ram -> u64 -> ref (arc par_sched) -> u32 -> () / alloc, state, sync, diverge, fail escape :=
+  | m w sched lane -> match ldb m gv_g_has_rejection with
+    | true -> ()
+    | false -> (
+      let (lo, hi) := sched_take sched lane 64;
+      match lo < hi with
+        | false -> ()
+        | true -> (
+          worker_range_skip_large m w lo hi;
+          worker_own_lane m w sched lane
+        )
+    )
+
+let worker_steal_lanes : mut ram -> u64 -> ref (arc par_sched) -> u32 -> u32 -> () / alloc, state, sync, diverge, fail escape :=
+  | m w sched start off -> match (off < 8) ∧ (match ldb m gv_g_has_rejection with | true -> false | false -> true) with
+    | false -> ()
+    | true -> (
+      let lane := (start + off) & 7;
+      let (lo, hi) := sched_take sched lane 32;
+      match lo < hi with
+        | true -> (
+          worker_range_skip_large m w lo hi;
+          worker_steal_lanes m w sched lane 0
+        )
+        | false -> worker_steal_lanes m w sched start (off + 1)
+    )
+
+let worker_steal : mut ram -> u64 -> ref (arc par_sched) -> u32 -> () / alloc, state, sync, diverge, fail escape :=
+  | m w sched idx -> (
+    let nlarge := vec_len m gv_g_large;
+    (match 0 < nlarge with | true -> worker_large_par m w sched nlarge | false -> ());
+    worker_own_lane m w sched idx;
+    worker_steal_lanes m w sched idx 1
   )
 
 let {pub} run_one_worker :
-  arc ro_store -> arc (atomic u32) -> u64 -> u64 -> u64 -> u32 -> u64 -> u32
+  arc ro_store -> arc par_sched -> u64 -> u64 -> u64 -> u32 -> u64 -> u32
   -> u64 -> u32 -> u32 -> worker_out / alloc, state, sync, diverge :=
-  | snap cur brk near_end far_brk format decls_p nnames w_ptr idx ntasks -> match idx < ntasks with
+  | snap sched brk near_end far_brk format decls_p nnames w_ptr idx ntasks -> match idx < ntasks with
     | false -> worker_out_empty ()
     | true -> (
       let forked := with attempt (ram_fork_worker snap brk near_end far_brk format decls_p nnames);
@@ -2924,7 +2960,7 @@ let {pub} run_one_worker :
           let res := with attempt (
             let bytes := ld64 wm gv_g_stack_bytes;
             set_stack_limit wm bytes;
-            worker_steal wm w_ptr (ref cur) ntasks;
+            worker_steal wm w_ptr (ref sched) idx;
             st64 wm (w_ptr + workerstate_k) 0;
             st64 wm (w_ptr + workerstate_f) 0;
             st32 wm (w_ptr + workerstate_nwhy) 0;
@@ -3068,6 +3104,8 @@ let {pub} check_par_begin : mut ram -> u64 -> par_plan / clock, alloc, state, di
                 (match verbose with
                   | true -> first_thread_tell m f ordered t0 t1
                   | false -> ());
+                let large := large_rows m;
+                (match 0 < large with | true -> share_out_large m nu large | false -> ());
                 let b0 := u32 0;
                 let b1 := split_bound m nu 0 b0 ntasks;
                 let b2 := split_bound m nu 1 b1 ntasks;

@@ -2546,12 +2546,6 @@ let {pub} fk_def_eq_levels : mut ram -> u64 -> u32 -> u32 -> bool / alloc, state
 let {pub} fast_tc_is_lit_tag : mut ram -> u32 -> bool / alloc, state, diverge, fail escape :=
   | _ t -> decide_bool ((t = v_nat) ∨ (t = v_str) ∨ (t = v_bytes))
 
-// b ? Q_TRUE : Q_FALSE
-let fk_quick_of_bool : mut ram -> bool -> i32 / alloc, state, diverge, fail escape :=
-  | _ b -> match b with
-    | true -> i32_of_u32 q_true
-    | false -> i32_of_u32 q_false
-
 // the tags of quick (fast_tc.cpp:921-934)
 let fk_quick_tags : mut ram -> u64 -> u32 -> u32 -> i32 / alloc, state, diverge, fail escape :=
   | m self a b -> (
@@ -2891,16 +2885,6 @@ let fk_guess_of : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> i32 / all
           | true -> 0 - 1
           | false -> fk_guess_run m self key budget2 which a b
       )
-  )
-
-// int FK::guess<FK::def_eq_offset(V, V)::<lambda()> >(u64 key, u64 budget, (anonymous)* f)  (fast_tc.cpp:1015)
-let {pub} fk_guess : mut ram -> u64 -> u64 -> u64 -> u64 -> i32 / alloc, state, diverge, fail escape :=
-  | m self key budget f -> (
-    // f: {u32 which; u32 a; u32 b}, as fast_tc_3 makes it
-    let which := ld32 m f;
-    let a := ld32 m (f + 4);
-    let b := ld32 m (f + 8);
-    fk_guess_of m self key budget which a b
   )
 
 // int FK::probe_call(V a, V b, u64 budget)  (fast_tc.cpp:1056)
