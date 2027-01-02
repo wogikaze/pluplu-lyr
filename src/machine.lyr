@@ -587,6 +587,16 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
   )
 
 // Zero-copy read-only store accessors (value-returning so next_coda lowers them directly).
+let {pub} slice_node_wa : ref (slice u32) -> u32 -> (u32, u32) :=
+  | ns i -> match (i < 0xffffffff) ∧ (i + 1 < slice.len ns) with
+    | true -> (ns[i], ns[i + 1])
+    | false -> (0, 0)
+
+let {pub} slice_node_wab : ref (slice u32) -> u32 -> (u32, u32, u32) :=
+  | ns i -> match (i < 0xfffffffe) ∧ (i + 2 < slice.len ns) with
+    | true -> (ns[i], ns[i + 1], ns[i + 2])
+    | false -> (0, 0, 0)
+
 let {pub} ro_node_at : ref ram -> u32 -> u32 :=
   | m i -> (
     let ns := match m.shared with

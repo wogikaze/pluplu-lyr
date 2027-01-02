@@ -102,7 +102,7 @@ let env.package.store_h.(
   row_get_w, row_get_wa, row_get_wab, row_get_wabc, store_sync_native,
 )
 let env.core.arith.(div)
-let env.core.array.(slice)
+let env.core.array.(slice, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
@@ -1427,7 +1427,34 @@ let fast_tc1_spine_count : mut ram -> u32 -> u32 -> (u32, u32) / diverge :=
     | false -> fast_tc1_spine_count_s (vec.view m.nodes) n fn
 
 // for (u32 r = row; k < n; r = G.nodes[r].a) ar[k++] = G.nodes[r].b;
+// Borrow shared/local nodes once and write directly into the frame slice.
+let fast_tc1_spine_all_s : ref (slice u32) -> mut (slice u32) -> u32 -> u32 -> () / state, diverge :=
+  | ns fr r rem -> match rem with
+    | 0 -> ()
+    | _ -> (
+      let i := r << 1;
+      let (a, b) := match true with
+        | _ when (i < 0xfffffffe) ∧ (i + 2 < slice.len ns) -> (ns[i + 1], ns[i + 2])
+        | _ -> (u32 0, u32 0);
+      let idx := rem - 1;
+      (match true with | _ when idx < slice.len fr -> (fr[idx] := b;) | _ -> ());
+      fast_tc1_spine_all_s ns fr a idx
+    )
+
+let fast_tc1_spine_all_v : ref (slice u32) -> mut (vec u32) -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | ns fvec ar r n when (n ≤ ar) ∧ (ar ≤ vec.len fvec) -> (
+    let fr := mut fvec[ar - n..ar];
+    fast_tc1_spine_all_s ns fr r n
+  )
+  | _ _ _ _ _ -> ()
+
 let fast_tc1_spine_all : mut ram -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
+  | m ar r _ n when (n ≤ ar) ∧ (ar ≤ vec.len m.fk_frame) -> match m.shared with
+    | true -> (
+      let ro := arc.view (ref m.ro);
+      fast_tc1_spine_all_v (vec.view (ref ro.nodes)) m.fk_frame ar r n
+    )
+    | false -> fast_tc1_spine_all_v (vec.view m.nodes) m.fk_frame ar r n
   | m ar r k n -> match k < n with
     | false -> ()
     | true -> (

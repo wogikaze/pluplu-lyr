@@ -3,15 +3,16 @@ let env.package.const_closed.(big)
 let env.package.machine.(
   attempt_begin, attempt_end, bug, cstr, decline, escape, failure_text, g_decline_msg, g_escape,
   is_bug_at, is_rejected, ld16, ld32, ld32u, ld64, ld64u, ld8, ldb, leave, left, left_why, lit, made,
-  memcmp, memcpy, memmove, memset, out, out_f64, out_hex16, quit, ram, ram_new, rejected, rejected_msg,
-  say, say_bytes, say_cstr, st16, st32, st64, st8, stack_alloc, stack_enter, stack_leave, stack_release,
+  memcmp, memcpy, memmove, memset, out, out_f64, out_hex16, quit, ram, ram_freeze, ram_new, rejected, rejected_msg,
+  ro_node_wa, ro_node_wab,
+  say, say_bytes, say_cstr, slice_node_wa, slice_node_wab, st16, st32, st64, st8, stack_alloc, stack_enter, stack_leave, stack_release,
   stack_top, stb, strlen, text_into, try_begin, try_end, xfree, xmalloc, xrealloc, xsize, zero_pages,
 )
 let env.core.array.(slice)
 let env.core.arith.(div)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, log, state)
-let env.core.mem.(alloc, mut)
+let env.core.mem.(alloc, mut, ref)
 let env.core.num.(i32, u8, u32, u64)
 let env.core.result.(err, ok)
 let env.core.text.(str, string)
@@ -309,12 +310,79 @@ let inner_passes : mut ram -> u64 -> () / log, alloc, state, diverge, fail escap
     same why 0 "not reached"
   )
 
+let push_node_u32 : mut ram -> u32 -> () / alloc, state, fail escape :=
+  | m v -> match vec.push v m.nodes with
+    | ok _ -> ()
+    | err _ -> fail (bug m "push nodes")
+
+let ro_test_idx : u32 -> u32 :=
+  | 0 -> 0 | 1 -> 1 | 2 -> 5 | 3 -> 6 | 4 -> 11 | 5 -> 12
+  | 6 -> 16 | 7 -> 0x7fffffff | 8 -> 0xfffffffd | 9 -> 0xfffffffe | _ -> 0xffffffff
+
+let ro_check_one : ref ram -> ref (slice u32) -> u32 -> bool :=
+  | m ns i -> (
+    let (wa0, wa1) := ro_node_wa m i;
+    let (swa0, swa1) := slice_node_wa ns i;
+    let (wb0, wb1, wb2) := ro_node_wab m i;
+    let (swb0, swb1, swb2) := slice_node_wab ns i;
+    decide_bool ((wa0 = swa0) ∧ (wa1 = swa1) ∧ (wb0 = swb0) ∧ (wb1 = swb1) ∧ (wb2 = swb2))
+  )
+
+let ro_check_loop : ref ram -> ref (slice u32) -> u32 -> bool / diverge :=
+  | m ns k when k < 11 -> match ro_check_one m ns (ro_test_idx k) with
+    | true -> ro_check_loop m ns (k + 1)
+    | false -> false
+  | _ _ _ -> true
+
+let ro_check_all : ref ram -> bool / diverge :=
+  | m -> (
+    let ns := match m.shared with
+      | true -> vec.view (ref (arc.view (ref m.ro)).nodes)
+      | false -> vec.view (ref m.nodes);
+    ro_check_loop m ns 0
+  )
+
+let push_seq : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m i when i < 15 -> (
+    let v : u32 := match i with
+      | 0 -> 3 | 1 -> 3 | 2 -> 6 | 3 -> 103 | 4 -> 104 | 5 -> 105
+      | 6 -> 203 | 7 -> 6 | 8 -> 0 | 9 -> 203 | 10 -> 204 | 11 -> 205
+      | 12 -> 300 | 13 -> 301 | _ -> 302;
+    push_node_u32 m v;
+    push_seq m (i + 1)
+  )
+  | _ _ -> ()
+
+let ro_nodes_empty : () -> () / log, alloc, state, diverge, fail escape :=
+  | () -> (
+    let m0 := mut (ram_new ());
+    check (ro_check_all (ref m0)) "empty unshared";
+    let _ := ram_freeze m0;
+    check (ro_check_all (ref m0)) "empty shared"
+  )
+
+let ro_nodes_filled : () -> () / log, alloc, state, diverge, fail escape :=
+  | () -> (
+    let m1 := mut (ram_new ());
+    push_seq m1 0;
+    check (ro_check_all (ref m1)) "rows+trunc unshared";
+    let _ := ram_freeze m1;
+    check (ro_check_all (ref m1)) "rows+trunc shared"
+  )
+
+let ro_nodes : mut ram -> () / log, alloc, state, diverge, fail escape :=
+  | _ -> (
+    ro_nodes_empty ();
+    ro_nodes_filled ()
+  )
+
 let group : mut ram -> u32 -> () / log, alloc, state, diverge, fail escape :=
   | m 0 -> widths m
   | m 1 -> moves m
   | m 2 -> heap m
   | m 4 -> texts m
   | m 5 -> ways m
+  | m 6 -> ro_nodes m
   | m _ -> stack m
 
 let run : mut ram -> str -> u32 -> u32 / io, alloc, state, diverge, log :=
@@ -332,7 +400,7 @@ let run : mut ram -> str -> u32 -> u32 / io, alloc, state, diverge, log :=
 
 let all : mut ram -> exit / alloc, io, state, diverge, log :=
   | m -> (
-    let failed := run m "widths" 0 + run m "moves" 1 + run m "heap" 2 + run m "stack" 3 + run m "texts" 4 + run m "ways" 5;
+    let failed := run m "widths" 0 + run m "moves" 1 + run m "heap" 2 + run m "stack" 3 + run m "texts" 4 + run m "ways" 5 + run m "ro_nodes" 6;
     (match with attempt (wild m 0) with
       | err e when is_bug_at e -> (println "ok null"; println (failure_text e))
       | _ -> println "FAILED null");
