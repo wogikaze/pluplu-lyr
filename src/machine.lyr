@@ -2204,6 +2204,46 @@ let {pub} xsize : mut ram -> u64 -> u64 / fail escape :=
       pool_bytes_of m (u32 size)
     )
 
+let fast_par_in_batch_loop : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m names cap0 next0 cur rem done cur_vp cur_pg -> match rem with
+    | 0 -> (m.fk_hidden_at_v := cur; done)
+    | _ -> match (cur < 0xfffffffc) ∧ (cur + 3 < vec.len m.fk_gm_c) with
+      | false -> (m.fk_hidden_at_v := cur; done)
+      | true -> (
+        let w0 := m.fk_gm_c[cur];
+        let in_ := u32 (w0 & 0xffffffff);
+        let pre := u32 (w0 >> 32);
+        match (pre < next0) ∧ decide_bool (in_ = next0) ∧ (in_ < cap0) with
+          | false -> (m.fk_hidden_at_v := cur; done)
+          | true -> (
+            let ptr := m.fk_gm_c[cur + 1];
+            let n := u32 (m.fk_gm_c[cur + 2] & 0xffffffff);
+            let lk := match n with | 0xffffffff -> (u32 1 << 30) | _ -> n;
+            let e := names + u64 in_ * 16;
+            let off := e - 64;
+            let vp := u32 ((off >> 16) & 0xffffffff);
+            let wi := u32 ((off >> 3) & 8191);
+            let pg := match decide_bool (vp = cur_vp) ∧ (0 < cur_pg) with
+              | true -> cur_pg
+              | false -> match (off < 0x1fffffff00) ∧ (far_page ≤ vp) ∧ (vp < vec.len m.pt) with
+                | true -> (match m.pt[vp] with | 0 -> map_get m vp | p -> p)
+                | false -> 0;
+            let dst_i := pg + wi;
+            match (0 < pg) ∧ (pg < 0xffffd000) ∧ (wi < 8191) ∧ (dst_i < 0xffffffff) ∧ (dst_i + 1 < vec.len m.w) with
+              | false -> (m.fk_hidden_at_v := cur; done)
+              | true -> (
+                m.w[dst_i] := u64 pre | (u64 lk << 32);
+                m.w[dst_i + 1] := ptr;
+                fast_par_in_batch_loop m names cap0 (next0 + 1) (cur + 4) (rem - 1) (done + 1) vp pg
+              )
+          )
+      )
+
+let {pub} fast_par_in_batch : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m names cap0 next0 rem -> match m.shared with
+    | true -> 0
+    | false -> fast_par_in_batch_loop m names cap0 next0 m.fk_hidden_at_v rem 0 0 0
+
 // realloc(p, n), where only the first `had` bytes need to be kept (pluplu's xrealloc).
 let {pub} xrealloc : mut ram -> u64 -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
   | m 0 _ n -> xmalloc m n

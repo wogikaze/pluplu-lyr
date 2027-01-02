@@ -52,7 +52,7 @@ let env.package.lay_store_h.(
   times_ready_at_first, times_room, times_when_read,
 )
 let env.package.machine.(
-  ctz32, ctz64, decline, div64, escape, file_ld64u, file_ld8, file_memchr, file_release, file_size, i32_of_u32, ld32,
+  ctz32, ctz64, decline, div64, escape, fast_par_in_batch, file_ld64u, file_ld8, file_memchr, file_release, file_size, i32_of_u32, ld32,
   ld64, ld8, ldb, lit, made, memcpy, memset, name_idx_clear, name_idx_free, no_memory,
   nodes_grow_to, nodes_write_u32, out_f64, parse_error, ram, rejected, say, say_cstr,
   st32, st64, st8, stack_alloc, stack_release, stack_top, stb, stderr_, try_begin, try_end, u32_of_i32,
@@ -1583,6 +1583,8 @@ let export_finish :
 // reader.cpp:3921-4169
 let export_after : mut ram -> u64 -> bool -> f64 -> i32 / clock, fs.read, alloc, state, diverge, fail escape :=
   | m r verbose t0 -> (
+    vec.truncate 0 m.fk_gm_d;
+    vec.truncate 0 m.fk_shut_v;
     let t1 := export_times m r;
     let failed := export_failed m r verbose;
     match failed with
@@ -3615,6 +3617,24 @@ let claim_to : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape 
       )
   )
 
+let drain_par_crefs : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m dst end_ie i when i < vec.len m.fk_gm_d -> (
+    let v := m.fk_gm_d[i];
+    match u32 (v >> 32) < end_ie with
+      | false -> (m.fk_tmeta[0] := i;)
+      | true -> (vec_push64 m dst v; drain_par_crefs m dst end_ie (i + 1))
+  )
+  | m _ _ i -> (m.fk_tmeta[0] := i;)
+
+let drain_par_lets : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m dst end_ie i when i < vec.len m.fk_shut_v -> (
+    let v := m.fk_shut_v[i];
+    match u32 (v >> 32) < end_ie with
+      | false -> (m.fk_tmeta[1] := i;)
+      | true -> (vec_push64 m dst v; drain_par_lets m dst end_ie (i + 1))
+  )
+  | m _ _ i -> (m.fk_tmeta[1] := i;)
+
 let fast_par_skip :
   mut ram -> u64 -> u64 -> u32 -> u64 -> u64 -> (u32, u64, u64) / alloc, state, diverge, fail escape :=
   | m self ck q n01 n2c -> match true with
@@ -3628,6 +3648,8 @@ let fast_par_skip :
       let next2 := u32 (n2c & 0xffffffff);
       let claimed := u32 ((n2c >> 32) & 0x7fffffff);
       let end_ie := start_ie + cnt;
+      drain_par_crefs m (ck + chunk_crefs) end_ie m.fk_tmeta[0];
+      drain_par_lets m (ck + chunk_lets) end_ie m.fk_tmeta[1];
       match true with
         | _ when (0x8000000000000000 ≤ n2c) ∧ (start_ie = next2) ∧ (max_name < next0) ∧ (end_ie ≤ claimed) -> (
           (q + 20, n01, n2c + u64 cnt)
@@ -3739,7 +3761,10 @@ let fast_par_in :
       let room := ld32 m gv_g_name_room;
       let mask := ld32 m (gv_g + store_name_index_mask);
       let cap0 := ld32 m (gv_g + store_name_cap);
-      let (n01_, n2c_) := fast_par_in_loop m self ck names room mask cap0 n01 n2c cnt;
+      let done := match (0 < m.fk_hidden_n_v) ∧ (0x8000000000000000 ≤ n2c) with
+        | true -> fast_par_in_batch m names cap0 (u32 (n01 & 0xffffffff)) cnt
+        | false -> u32 0;
+      let (n01_, n2c_) := fast_par_in_loop m self ck names room mask cap0 (n01 + u64 done) n2c (cnt - done);
       (q + 8, n01_, n2c_)
     )
     | _ -> (0xffffffff, n01, n2c)
