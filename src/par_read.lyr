@@ -2,8 +2,8 @@
 // Runs across 8 OS worker threads via `with scope 8` directly on zero-copy `bytes` (e.g. from `fs.map_read`).
 let env.package.base.(hash2_v, hash_bytes_t)
 let env.package.const_store_h.(f_lparam, f_ready, nk_str, sup_bits, t_app, t_bvar, t_const, t_lam, t_pi)
-let env.package.globals.(gv_no_levels)
-let env.package.machine.(ctz32, ctz64, escape, no_memory, ram, take_near)
+let env.package.globals.(gv_g_general_only, gv_no_levels)
+let env.package.machine.(ctz32, ctz64, escape, ldb, no_memory, ram, take_near)
 let env.core.arith.(div)
 let env.core.array.(array, slice, vec)
 let env.core.bool.(bool, decide_bool, false, true)
@@ -900,7 +900,8 @@ let par_read_end_bytes : mut ram -> bytes -> u32 -> ref (vec par_slice_out) -> (
 let {pub} par_read_bytes : mut ram -> bytes -> u32 -> () / alloc, async, state, sync, diverge, fail escape :=
   | m data threads -> (
     let sz := slice.len data;
-    match (1 < threads) ∧ (1000000 < sz) ∧ (sz < 0x7fffffc0) with
+    let general_only := ldb m gv_g_general_only;
+    match (1 < threads) ∧ (1000000 < sz) ∧ (sz < 0x7fffffc0) ∧ (match general_only with | true -> false | false -> true) with
       | false -> (
         m.file_len := u64 sz;
         (match reserve (sz + 64) m.t with | ok _ -> () | err _ -> fail no_memory);
