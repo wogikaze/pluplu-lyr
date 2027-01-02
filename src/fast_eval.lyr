@@ -44,6 +44,7 @@ let env.package.fk_frame.(
   fkf_push, fkf_push1, fkf_push2, fkf_push3, fkf_set, fkf_spread_val, fkf_bottom, fks_trunc,
 )
 let env.package.fk_map.(
+  fk_far_merge, fk_far_stk_len, fk_far_stk_push, fk_fars_clear, fk_fars_commit, fk_fars_get,
   fk_find_wide, fk_put_wide_slot, fk_rds_get, fk_rds_reset, fkm_clear, fkm_open_clear,
   leave_binder_arr, link_masks_arr,
 )
@@ -109,7 +110,7 @@ let env.package.reader_1.(newest)
 let env.package.store_h.(
   decl_get_kind, decl_get_lps, decl_get_nlp, first_copy_1, if_flag, node_sup, node_tag, ro_eval_call_lams, row_at,
   row_get_a, row_get_b, row_get_c, row_get_const_levels, row_get_hi, row_get_rep, row_get_u64,
-  row_get_w, row_get_wa, row_get_wab, row_get_wabc, store_decl_at, store_sync_native,
+  row_get_w, row_get_wa, row_get_wab, row_get_wabc, row_get_whr, store_decl_at, store_sync_native,
 )
 let env.package.vec_h.(vec_collect_3, vec_collect_4, vec_hash_words, vec_spread)
 let env.core.array.(array, slice, vec)
@@ -264,7 +265,7 @@ let fk_words_closure : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fai
         let s := fk_wide_reads m self a;
         let k1 := fk_words_masks m s 1 k0;
         let far := fk_far_list m self s;
-        let f0 := ld32 m far;
+        let f0 := match decide_bool (far = none_) with | true -> u32 0 | false -> fk_fars_get (ref m) far;
         k1 + f0
       );
     div32 (k + 2) 2
@@ -1336,25 +1337,27 @@ let fk_mk_closure_masks : mut ram -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 / al
     )
 
 // for (u32 i = 1; i <= far[0]; i++) p[k++] = frame[far[i]];  (fast_eval.cpp:457)
-let fk_mk_closure_far : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m far frame p i k -> (
-    let count := ld32 m far;
-    match i ≤ count with
-      | false -> k
-      | true -> (
-        let j := ld32 m (far + u64 i * 4);
-        let x := fkf_get m frame j;
-        st32 m (p + u64 k * 4) x;
-        fk_mk_closure_far m far frame p (i + 1) (k + 1)
-      )
-  )
+let fk_mk_closure_far : mut ram -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m far frame p i k -> match decide_bool (far = none_) with
+    | true -> k
+    | false -> (
+      let count := fk_fars_get (ref m) far;
+      match i ≤ count with
+        | false -> k
+        | true -> (
+          let j := fk_fars_get (ref m) (far + i);
+          let x := fkf_get m frame j;
+          st32 m (p + u64 k * 4) x;
+          fk_mk_closure_far m far frame p (i + 1) (k + 1)
+        )
+    )
 
 // the rows that read far  (fast_eval.cpp:448-464)
 let fk_mk_closure_wide : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self head_word row frame -> (
     let s := fk_wide_reads m self row;
     let far := fk_far_list m self s;
-    let f0 := ld32 m far;
+    let f0 := match decide_bool (far = none_) with | true -> u32 0 | false -> fk_fars_get (ref m) far;
     let room := f0 + fk_rd_listed + 4 * spare;
     let p := xmalloc m (u64 room * 4);
     st32 m p row;                                     // rows that read this far have no copies
@@ -1368,9 +1371,15 @@ let fk_mk_closure_wide : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 / alloc, sta
   )
 
 // V FK::mk_closure(u32 t, u32 row, const V* top, u64 cx)  (fast_eval.cpp:434)
-// Single row_get_w + zero-stack_alloc register fast paths for 0..7 captured vars!
-let fk_mk_closure_more : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self head_word fc frame rd v0 v1 v2 n2 m3 -> (
+// Packed into 8 regs (zero TLS spills) + single row_get_whr lookup!
+let fk_mk_closure_more : mut ram -> u64 -> u32 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self head_word fc_fr rd v0_v1 v2_n2 m3 -> (
+    let fc := u32 (fc_fr & 0xffffffff);
+    let frame := u32 (fc_fr >> 32);
+    let v0 := u32 (v0_v1 & 0xffffffff);
+    let v1 := u32 (v0_v1 >> 32);
+    let v2 := u32 (v2_n2 & 0xffffffff);
+    let n2 := u32 (v2_n2 >> 32);
     let v3 := fkf_get m frame (ctz64 m3);
     let m4 := m3 & (m3 - 1);
     let n3 := larger n2 v3;
@@ -1409,21 +1418,18 @@ let fk_mk_closure_more : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 -> u3
 
 let {pub} fk_mk_closure : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
   | m self t row frame cx -> (
-    let w := row_get_w m row;
+    let (w, hi, rep) := row_get_whr m row;
     let sub := if_flag m w f_lparam (u32 (cx & 0xffffffff) << (vsub_shift & 31));
     let head_word := t | sub;
     let sup := node_sup m w;
     let rd := match sup & sup_ovf with
       | 0 -> u64 sup
-      | _ -> (
-        let hi := row_get_hi m row;
-        match hi & hi_more with
-          | 0 -> (u64 (sup & (sup_ovf - 1)) | (u64 hi << (u64 sup_bits & 63)))
-          | _ -> fk_reads_far m self row
-      );
+      | _ -> match hi & hi_more with
+        | 0 -> (u64 (sup & (sup_ovf - 1)) | (u64 hi << (u64 sup_bits & 63)))
+        | _ -> fk_reads_far m self row;
     match rd >> 63 with
       | 0 -> (
-        let fc := match w & f_copy with | 0 -> row | _ -> row_get_rep m row;
+        let fc := match w & f_copy with | 0 -> row | _ -> rep;
         match rd with
           | 0 -> fk_intern_1 m self head_word (u64 fc) 0
           | _ -> (
@@ -1444,8 +1450,8 @@ let {pub} fk_mk_closure : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 / al
                     match m3 with
                       | 0 -> fk_intern_2 m self head_word (u64 fc | (u64 v0 << 32)) (u64 v1 | (u64 v2 << 32)) n2
                       | _ -> match m3 & 1 with
-                        | 0 -> fk_mk_closure_more m self head_word fc frame rd v0 v1 v2 n2 m3
-                        | _ -> fk_mk_closure_more m self head_word fc frame rd v0 v1 v2 n2 m3
+                        | 0 -> fk_mk_closure_more m self head_word (u64 fc | (u64 frame << 32)) rd (u64 v0 | (u64 v1 << 32)) (u64 v2 | (u64 n2 << 32)) m3
+                        | _ -> fk_mk_closure_more m self head_word (u64 fc | (u64 frame << 32)) rd (u64 v0 | (u64 v1 << 32)) (u64 v2 | (u64 n2 << 32)) m3
                   )
               )
           )
@@ -1991,9 +1997,9 @@ let {pub} fk_frame_width : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge,
 
 // void FK::forget_reads()  (fast_eval.cpp:676)
 let {pub} fk_forget_reads : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
+  | m _ -> (
     fk_rds_reset m;
-    vec_clear m (self + fk_fars)
+    fk_fars_clear m
   )
 
 // u64 FK::reads_far(u32 row)  (fast_eval.cpp:712)
@@ -2126,70 +2132,6 @@ let {pub} fk_wide_masks : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, 
       | false -> had
   )
 
-// for (u32 j = 0; j < part.n; j++) under a binder (fast_eval.cpp:813); gives k
-let fk_wide_reads_shift_arr : mut ram -> mut (array u64 4) -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m p part j k -> (
-    let pn := vec_len m part;
-    match j < pn with
-      | false -> k
-      | true -> (
-        let x := vec_get32 m part j;
-        match decide_bool (x = fk_rd_listed) with
-          | true -> (
-            p[3] := p[3] | 0x4000000000000000;
-            fk_wide_reads_shift_arr m p part (j + 1) k
-          )
-          | false -> (
-            vec_set32 m part k (x - 1);
-            fk_wide_reads_shift_arr m p part (j + 1) (k + 1)
-          )
-      )
-  )
-
-// the merge of far_stk from a and part from b into both (fast_eval.cpp:829)
-let fk_wide_reads_merge : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self a b -> (
-    let far_stk := self + fk_far_stk;
-    let part := self + fk_far_part;
-    let sn := vec_len m far_stk;
-    let pn := vec_len m part;
-    match (a < sn) ∨ (b < pn) with
-      | false -> ()
-      | true -> (
-        let v := match b < pn with
-          | false -> vec_get32 m far_stk a
-          | true -> (
-            let y := vec_get32 m part b;
-            match a < sn with
-              | false -> y
-              | true -> (
-                let x := vec_get32 m far_stk a;
-                match x ≤ y with
-                  | true -> x
-                  | false -> y
-              )
-          );
-        let a2 := match a < sn with
-          | false -> a
-          | true -> (
-            let x := vec_get32 m far_stk a;
-            match decide_bool (x = v) with
-              | true -> a + 1
-              | false -> a
-          );
-        let b2 := match b < pn with
-          | false -> b
-          | true -> (
-            let y := vec_get32 m part b;
-            match decide_bool (y = v) with
-              | true -> b + 1
-              | false -> b
-          );
-        vec_push32 m (self + fk_far_both) v;
-        fk_wide_reads_merge m self a2 b2
-      )
-  )
-
 // the part of the lambda add for a row with HI_MORE (fast_eval.cpp:804)
 let fk_wide_reads_add_wide : mut ram -> u64 -> mut (array u64 4) -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self s base q under -> (
@@ -2200,34 +2142,11 @@ let fk_wide_reads_add_wide : mut ram -> u64 -> mut (array u64 4) -> u32 -> u32 -
       fk_rds_get (ref m) (q + 3) & 0x7fffffffffffffff,
       fk_rds_get (ref m) (q + 4) & 0x7fffffffffffffff,
     ];
-    let part := self + fk_far_part;
-    vec_clear m part;
-    let cnt := ld32 m far;
-    vec_append m part 4 (far + 4) (u64 cnt);
-    (match under with
-      | 0 -> ()
-      | _ -> (
-        leave_binder_arr pm;
-        let k := fk_wide_reads_shift_arr m pm part 0 0;
-        st32 m (part + vec_n) k
-      ));
+    fk_far_merge m pm base far under;
     s[0] := s[0] | pm[0];
     s[1] := s[1] | pm[1];
     s[2] := s[2] | pm[2];
     s[3] := s[3] | pm[3];
-    let pn := vec_len m part;
-    match pn with
-      | 0 -> ()
-      | _ -> (
-        let both := self + fk_far_both;
-        vec_clear m both;
-        fk_wide_reads_merge m self base 0;
-        let far_stk := self + fk_far_stk;
-        st32 m (far_stk + vec_n) base;
-        let d := vec_data m both;
-        let n := vec_len m both;
-        vec_append m far_stk 4 d (u64 n)
-      )
   )
 
 // the lambda add of wide_reads (fast_eval.cpp:795)
@@ -2252,8 +2171,7 @@ let fk_wide_reads_make : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, f
   | m self row -> (
     stack_enter m;
     let s := mut [u64 0, u64 0, u64 0, u64 0];
-    let far_stk := self + fk_far_stk;
-    let base := vec_len m far_stk;
+    let base := fk_far_stk_len (ref m);
     let (w, na, nb, nc) := row_get_wabc m row;
     (match w & 15 with
       | 0 -> (match na < fk_rd_listed with              // T_BVAR
@@ -2266,7 +2184,7 @@ let fk_wide_reads_make : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, f
             | 2 -> (s[2] := bit;)
             | _ -> (s[3] := bit;)
         )
-        | false -> vec_push32 m far_stk na)
+        | false -> fk_far_stk_push m na)
       | 3 -> (                                          // T_APP
         fk_wide_reads_add m self s base na 0;
         fk_wide_reads_add m self s base nb 0
@@ -2287,19 +2205,12 @@ let fk_wide_reads_make : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, f
       | 7 -> fk_wide_reads_add m self s base nc 0       // T_PROJ
       | 11 -> fk_wide_reads_add m self s base na 0      // T_MDATA
       | _ -> ());
-    let stk_n := vec_len m far_stk;
-    let many := stk_n - base;
+    let many := fk_far_stk_len (ref m) - base;
     let far := match many with
       | 0 -> u32 0
       | _ -> (
         s[3] := s[3] | fk_rd_more;
-        let fars := self + fk_fars;
-        let fars_n := vec_len m fars;
-        vec_push32 m fars many;
-        let d := vec_data m far_stk;
-        vec_append m fars 4 (d + u64 base * 4) (u64 many);
-        st32 m (far_stk + vec_n) base;
-        fars_n
+        fk_fars_commit m base
       );
     link_masks_arr s;
     let res := fk_put_wide_slot m row far s[0] s[1] s[2] s[3];
@@ -2353,19 +2264,19 @@ let fk_open_frame_last : mut ram -> u32 -> u32 -> u32 / diverge :=
   )
 
 // the branch for RD_MORE (fast_eval.cpp:875): m, width, room, wide, far
-let fk_open_frame_wide : mut ram -> u64 -> u32 -> u64 -> (u64, u32, u32, u32, u64) / alloc, state, diverge, fail escape :=
+let fk_open_frame_wide : mut ram -> u64 -> u32 -> u64 -> (u64, u32, u32, u32, u32) / alloc, state, diverge, fail escape :=
   | m self row mm -> (
     let wide := fk_wide_reads m self row;
     let far := fk_far_list m self wide;
     let last := fk_open_frame_last m wide (fk_rd_masks - 1);
-    let many := ld32 m far;
+    let many := match decide_bool (far = none_) with | true -> u32 0 | false -> fk_fars_get (ref m) far;
     let width := match many with
       | 0 -> (
         let x := fk_rds_get (ref m) (wide + 1 + last);
         63 * last + 64 - clz64 x
       )
       | _ -> (
-        let y := ld32 m (far + u64 many * 4);
+        let y := fk_fars_get (ref m) (far + many);
         y + 1
       );
     let room := (width + 2 * spare) & 0xfffffff8;   // a mask is spread from its first variable on, by eight
@@ -2383,13 +2294,13 @@ let fk_open_frame_spread : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / s
     )
 
 // for (u32 i = 1; i <= far[0]; i++) t[far[i]] = rest[off++] (fast_eval.cpp:896)
-let fk_open_frame_far : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+let fk_open_frame_far : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
   | m far v off t i -> (
-    let many := ld32 m far;
+    let many := fk_fars_get (ref m) far;
     match i ≤ many with
       | false -> ()
       | true -> (
-        let j := ld32 m (far + u64 i * 4);
+        let j := fk_fars_get (ref m) (far + i);
         let x := val_get_u32 m v (7 + off);
         fkf_set m t j x;
         fk_open_frame_far m far v (off + 1) t (i + 1)
@@ -2404,9 +2315,9 @@ let fk_open_frame_slow : mut ram -> u64 -> u32 -> u32 -> u32 -> u64 -> u32 -> (u
     let t := m.fk_fsp_v + room;
     let off2 := fkf_spread_val m v 0 t mm;
     let off3 := fk_open_frame_spread m wide v off2 t 1;
-    (match far with
-      | 0 -> ()
-      | _ -> fk_open_frame_far m far v off3 t 1);
+    (match decide_bool (far = none_) with
+      | true -> ()
+      | false -> fk_open_frame_far m far v off3 t 1);
     m.fk_fsp_v := t + more;
     (t, (u64 width << 32) | u64 (w >> (vsub_shift & 31)))
   )

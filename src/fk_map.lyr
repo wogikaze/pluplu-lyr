@@ -7,7 +7,7 @@
 // Each map stores interleaved [key : u64, (gen << 32) | val : u64] in a vec u64.
 // Metadata in m.fk_gm_meta[slot * 4 + 0..3] = [mask, gen, count, grow_at] (slot in 0..2).
 let env.package.const_base_h.(none_)
-let env.package.const_fast_h.(fk_rd_most)
+let env.package.const_fast_h.(fk_rd_listed, fk_rd_most)
 let env.package.machine.(
   escape, no_memory, ram,
 )
@@ -428,6 +428,8 @@ let rds_clear_rows_vec : mut (vec u64) -> () / state, diverge :=
 let {pub} fk_rds_init : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
   | m cap -> (
     vec.truncate 0 m.copy_tab;
+    vec.truncate 0 m.lists_tab;
+    vec.truncate 0 m.params_tab;
     rds_fill_ff m.copy_tab (cap << 3);
     fk_rds_set_meta m.copy_tab (cap - 1) 0
   )
@@ -575,4 +577,121 @@ let {pub} link_masks_arr : mut (array u64 4) -> () / state :=
     (match p[3] with | 0 -> () | _ -> (p[2] := p[2] | 0x8000000000000000;));
     (match p[2] with | 0 -> () | _ -> (p[1] := p[1] | 0x8000000000000000;));
     (match p[1] with | 0 -> () | _ -> (p[0] := p[0] | 0x8000000000000000;));
+  )
+
+// ---- Native FK::fars (in m.lists_tab) and FK::far_stk (in m.params_tab), idle during check
+
+let {pub} fk_fars_get : ref ram -> u32 -> u32 :=
+  | m i -> match i < vec.len m.lists_tab with | true -> u32 (m.lists_tab[i] & 0xffffffff) | false -> 0
+
+let {pub} fk_fars_clear : mut ram -> () / state :=
+  | m -> vec.truncate 0 m.lists_tab
+
+let {pub} fk_far_stk_clear : mut ram -> () / state :=
+  | m -> vec.truncate 0 m.params_tab
+
+let {pub} fk_far_stk_len : ref ram -> u32 :=
+  | m -> vec.len m.params_tab
+
+let {pub} fk_far_stk_push : mut ram -> u32 -> () / alloc, state, fail escape :=
+  | m x -> match vec.push (u64 x) m.params_tab with | ok _ -> () | err _ -> fail no_memory
+
+let merge_u64_slices : ref (slice u64) -> u32 -> u32 -> ref (slice u64) -> u32 -> u32 -> mut (vec u64) -> () / alloc, state, diverge, fail escape :=
+  | a ai an b bi bn dst -> match (ai < an) ∧ (ai < slice.len a) with
+    | false -> match (bi < bn) ∧ (bi < slice.len b) with
+      | false -> ()
+      | true -> (
+        (match vec.push b[bi] dst with | ok _ -> () | err _ -> fail no_memory);
+        merge_u64_slices a ai an b (bi + 1) bn dst
+      )
+    | true -> match (bi < bn) ∧ (bi < slice.len b) with
+      | false -> (
+        (match vec.push a[ai] dst with | ok _ -> () | err _ -> fail no_memory);
+        merge_u64_slices a (ai + 1) an b bi bn dst
+      )
+      | true -> (
+        let x := a[ai];
+        let y := b[bi];
+        match x < y with
+          | true -> (
+            (match vec.push x dst with | ok _ -> () | err _ -> fail no_memory);
+            merge_u64_slices a (ai + 1) an b bi bn dst
+          )
+          | false -> match y < x with
+            | true -> (
+              (match vec.push y dst with | ok _ -> () | err _ -> fail no_memory);
+              merge_u64_slices a ai an b (bi + 1) bn dst
+            )
+            | false -> (
+              (match vec.push x dst with | ok _ -> () | err _ -> fail no_memory);
+              merge_u64_slices a (ai + 1) an b (bi + 1) bn dst
+            )
+      )
+
+let shift_fars_part : ref (slice u64) -> u32 -> u32 -> mut (array u64 4) -> mut (vec u64) -> () / alloc, state, diverge, fail escape :=
+  | fars i lim pm part when (i < lim) ∧ (i < slice.len fars) -> (
+    let x := u32 (fars[i] & 0xffffffff);
+    (match decide_bool (x = fk_rd_listed) with
+      | true -> (pm[3] := pm[3] | 0x4000000000000000;)
+      | false -> match vec.push (u64 (x - 1)) part with | ok _ -> () | err _ -> fail no_memory);
+    shift_fars_part fars (i + 1) lim pm part
+  )
+  | _ _ _ _ _ -> ()
+
+let append_u64_vec_all : ref (vec u64) -> mut (vec u64) -> () / alloc, state, fail escape :=
+  | src dst -> match vec.append src[0..vec.len src] dst with | ok _ -> () | err _ -> fail no_memory
+
+let {pub} fk_far_merge : mut ram -> mut (array u64 4) -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m pm base far under -> (
+    (match under with | 0 -> () | _ -> leave_binder_arr pm);
+    match decide_bool (far = none_) with
+      | true -> ()
+      | false -> (
+        let cnt := fk_fars_get (ref m) far;
+        match cnt with
+          | 0 -> ()
+          | _ -> (
+            let sn := vec.len m.params_tab;
+            match under with
+              | 0 -> (
+                let both : vec u64 := mut (vec.empty ());
+                (match reserve (sn - base + cnt) both with | ok _ -> () | err _ -> fail no_memory);
+                merge_u64_slices (vec.view (ref m.params_tab)) base sn (vec.view (ref m.lists_tab)) (far + 1) (far + 1 + cnt) both;
+                vec.truncate base m.params_tab;
+                append_u64_vec_all (ref both) m.params_tab
+              )
+              | _ -> (
+                let part : vec u64 := mut (vec.empty ());
+                (match reserve cnt part with | ok _ -> () | err _ -> fail no_memory);
+                shift_fars_part (vec.view (ref m.lists_tab)) (far + 1) (far + 1 + cnt) pm part;
+                let pn := vec.len part;
+                match pn with
+                  | 0 -> ()
+                  | _ -> (
+                    let both : vec u64 := mut (vec.empty ());
+                    (match reserve (sn - base + pn) both with | ok _ -> () | err _ -> fail no_memory);
+                    merge_u64_slices (vec.view (ref m.params_tab)) base sn (vec.view (ref part)) 0 pn both;
+                    vec.truncate base m.params_tab;
+                    append_u64_vec_all (ref both) m.params_tab
+                  )
+              )
+          )
+      )
+  )
+
+let append_u64_range : ref (vec u64) -> u32 -> u32 -> mut (vec u64) -> () / alloc, state, fail escape :=
+  | src lo hi dst when (lo ≤ hi) ∧ (hi ≤ vec.len src) -> (
+    match vec.append src[lo..hi] dst with | ok _ -> () | err _ -> fail no_memory
+  )
+  | _ _ _ _ -> ()
+
+let {pub} fk_fars_commit : mut ram -> u32 -> u32 / alloc, state, fail escape :=
+  | m base -> (
+    let sn := vec.len m.params_tab;
+    let many := sn - base;
+    let fars_n := vec.len m.lists_tab;
+    (match vec.push (u64 many) m.lists_tab with | ok _ -> () | err _ -> fail no_memory);
+    append_u64_range (ref m.params_tab) base sn m.lists_tab;
+    vec.truncate base m.params_tab;
+    fars_n
   )

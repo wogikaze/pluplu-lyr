@@ -702,21 +702,17 @@ let {pub} fk_need_closed : mut ram -> u64 -> u32 -> () / alloc, state, diverge, 
       )
   )
 
-// const u32* FK::far_list(const FK::RdSlot* s)  (fast.h:572)
-let {pub} fk_far_list : mut ram -> u64 -> u32 -> u64 / fail escape :=
-  | m self base -> (
+// const u32* FK::far_list(const FK::RdSlot* s)  (fast.h:572) -> index in m.lists_tab or none_
+let {pub} fk_far_list : mut ram -> u64 -> u32 -> u32 :=
+  | m _ base -> (
     let last := match (base < 0xfffffffb) ∧ (base + 4 < vec.len m.copy_tab) with
       | true -> m.copy_tab[base + 4]
       | false -> u64 0;
     match last & fk_rd_more with
-      | 0 -> gv_far_list_none
-      | _ -> (
-        let d := ld64 m (self + fk_fars + vec_d);
-        let far := match base < vec.len m.copy_tab with
-          | true -> u32 (m.copy_tab[base] >> 32)
-          | false -> u32 0;
-        d + u64 far * 4
-      )
+      | 0 -> none_
+      | _ -> match base < vec.len m.copy_tab with
+        | true -> u32 (m.copy_tab[base] >> 32)
+        | false -> none_
   )
 
 // V FK::eval(u32 row, const V* top, u64 cx)  (fast.h:585)

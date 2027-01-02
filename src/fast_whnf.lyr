@@ -912,7 +912,7 @@ let ind_reduce_major : mut ram -> u64 -> u64 -> u64 -> u32 -> u32 -> (u32, u32, 
           | _ -> (u32 0, u32 0)
       );
     match jw & 15 with
-      | 9 -> (match ldb m (gv_p + prelude_nat_ok) with
+      | 9 -> (match decide_bool ((m.wk_flags & 1) = 1) with
         | true -> (
           let r := fk_nat_lit_to_ctor m self major;
           let (rw, ra) := val_get_wa m r;

@@ -92,6 +92,22 @@ let {pub} row_get_wab : mut ram -> u32 -> (u32, u32, u32) :=
 let {pub} row_get_wabc : mut ram -> u32 -> (u32, u32, u32, u32) :=
   | m row -> ro_node_wabc (ref m) (row << 1)
 
+let {pub} row_get_whr : mut ram -> u32 -> (u32, u32, u32) :=
+  | m row -> (
+    let i := row << 1;
+    let s := i >> 21;
+    let o := i & 0x1fffff;
+    let slabs := match m.shared with
+      | true -> vec.view (ref (arc.view (ref m.ro)).nodes)
+      | false -> vec.view (ref m.nodes);
+    match s < slice.len slabs with
+      | true -> (
+        let sl := vec.view (ref slabs[s]);
+        match o + 5 < slice.len sl with | true -> (sl[o], sl[o + 4], sl[o + 5]) | false -> (0, 0, 0)
+      )
+      | false -> (0, 0, 0)
+  )
+
 // w, a and the first copy of the row
 let {pub} row_get_wa_copy : mut ram -> u32 -> (u32, u32, u32) :=
   | m row -> (

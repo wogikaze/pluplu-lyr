@@ -55,7 +55,7 @@ let env.package.fk_frame.(
   fks_copy_rev_to_frame, fks_len, fks_pop, fks_push, fks_trunc,
 )
 let env.package.fk_map.(
-  fk_rds_cnt, fkm_clear, fkm_close_locals, fkm_get, fkm_has, fkm_lcount_inc, fkm_open_clear, fkm_open_len,
+  fk_far_stk_clear, fk_rds_cnt, fkm_clear, fkm_close_locals, fkm_get, fkm_has, fkm_lcount_inc, fkm_open_clear, fkm_open_len,
   fkm_open_push, fkm_put,
 )
 let env.package.fk_val.(val_copy_q_to_ram, val_get_u32, val_get_u64, val_get_w_core, val_get_w_done, val_get_w_ty, val_get_wa, val_get_wab, val_set_u32)
@@ -102,7 +102,7 @@ let env.package.store_h.(
   row_get_w, row_get_wa, row_get_wab, row_get_wabc, store_sync_native,
 )
 let env.core.arith.(div)
-let env.core.array.(slice, vec)
+let env.core.array.(array, slice, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(attempt, diverge, fail, state)
 let env.core.mem.(alloc, mut, ref)
@@ -427,7 +427,7 @@ let fast_tc1_wkv : mut ram -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, 
 // if (t == V_NAT) ...  (fast_tc.cpp:125-130)
 let fast_tc1_infer_nat : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self v -> (
-    let nat_ok := ldb m (gv_p + prelude_nat_ok);
+    let nat_ok := decide_bool ((m.wk_flags & 1) = 1);
     (match nat_ok with
       | true -> ()
       | false -> (
@@ -1376,23 +1376,37 @@ let {pub} fk_type_twice : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / al
   )
 
 // while (row_tag(fn) == T_APP) { n++; fn = G.nodes[fn].a; }
+// Cache current slab slice (cur_s, cur_sl) so consecutive spine hops stay in registers!
+let fast_tc1_spine_count_c : ref (slice (vec u32)) -> u32 -> ref (slice u32) -> u32 -> u32 -> (u32, u32) / diverge :=
+  | slabs cur_s ns n fn -> (
+    let i := fn << 1;
+    let s := i >> 21;
+    let o := i & 0x1fffff;
+    match decide_bool (s = cur_s) with
+      | true -> match o + 1 < slice.len ns with
+        | true -> match decide_bool ((ns[o] & 15) = t_app) with
+          | false -> (n, fn)
+          | true -> fast_tc1_spine_count_c slabs cur_s ns (n + 1) ns[o + 1]
+        | false -> (n, fn)
+      | false -> match s < slice.len slabs with
+        | false -> (n, fn)
+        | true -> (
+          let ns2 := vec.view (ref slabs[s]);
+          match o + 1 < slice.len ns2 with
+            | true -> match decide_bool ((ns2[o] & 15) = t_app) with
+              | false -> (n, fn)
+              | true -> fast_tc1_spine_count_c slabs s ns2 (n + 1) ns2[o + 1]
+            | false -> (n, fn)
+        )
+  )
+
 let fast_tc1_spine_count_s : ref (slice (vec u32)) -> u32 -> u32 -> (u32, u32) / diverge :=
   | slabs n fn -> (
     let i := fn << 1;
     let s := i >> 21;
-    let o := i & 0x1fffff;
     match s < slice.len slabs with
       | false -> (n, fn)
-      | true -> (
-        let ns := vec.view (ref slabs[s]);
-        match o + 1 < slice.len ns with
-          | true -> (
-            match decide_bool ((ns[o] & 15) = t_app) with
-              | false -> (n, fn)
-              | true -> fast_tc1_spine_count_s slabs (n + 1) ns[o + 1]
-          )
-          | false -> (n, fn)
-      )
+      | true -> fast_tc1_spine_count_c slabs s (vec.view (ref slabs[s])) n fn
   )
 
 let fast_tc1_spine_count : mut ram -> u32 -> u32 -> (u32, u32) / diverge :=
@@ -4059,7 +4073,7 @@ let {pub} fk_def_eq_offset : mut ram -> u64 -> u32 -> u32 -> i32 / alloc, state,
 
 let fk_def_eq_offset_work : mut ram -> u64 -> u32 -> u32 -> u32 -> i32 / alloc, state, diverge, fail escape :=
   | m self t s tw -> (
-    match ldb m (gv_p + prelude_nat_ok) with
+    match decide_bool ((m.wk_flags & 1) = 1) with
       | false -> 2
       | true -> (
         let zt := fk_is_nat_zero m self t;
@@ -4127,28 +4141,23 @@ let fk_lazy_delta_multi :
     match met with
       | true -> (1, t, s)
       | false -> (
-        let top := stack_top m;
-        let was_t := stack_alloc m 32;
-        let was_s := was_t + 16;
         let (nt, wt0) := match t_same with
-          | true -> (u32 0, u64 0)
-          | false -> (u32 1, u64 t0);
+          | true -> (u32 0, u32 0)
+          | false -> (u32 1, t0);
         let (ns, ws0) := match s_same with
-          | true -> (u32 0, u64 0)
-          | false -> (u32 1, u64 s0);
-        st64 m was_t wt0;
-        st64 m (was_t + 8) 0;
-        st64 m was_s ws0;
-        st64 m (was_s + 8) 0;
-        let res := fk_lazy_delta_loop m self t s pair was_t was_s nt ns;
-        stack_release m top;
-        res
+          | true -> (u32 0, u32 0)
+          | false -> (u32 1, s0);
+        let was_t := mut [wt0, u32 0, u32 0, u32 0];
+        let was_s := mut [ws0, u32 0, u32 0, u32 0];
+        fk_lazy_delta_loop m self (u64 t | (u64 s << 32)) pair was_t was_s (u64 nt | (u64 ns << 32))
       )
   )
 
 let fk_lazy_delta_loop :
-  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 -> (i32, u32, u32) / alloc, state, diverge, fail escape :=
-  | m self t0 s0 pair was_t was_s nt ns -> (
+  mut ram -> u64 -> u64 -> u64 -> mut (array u32 4) -> mut (array u32 4) -> u64 -> (i32, u32, u32) / alloc, state, diverge, fail escape :=
+  | m self ts0 pair was_t was_s nt_ns -> (
+    let t0 := u32 (ts0 & 0xffffffff);
+    let s0 := u32 (ts0 >> 32);
     fk_tick m self;
     let sp := fk_spent m self;
     match sp with
@@ -4160,7 +4169,7 @@ let fk_lazy_delta_loop :
             // 3: goto stepped
             let (code, tn1, sn1, pair1) := fk_lazy_delta_round m self t0 s0 pair;
             match code with
-              | 3 -> fk_lazy_delta_stepped m self tn1 sn1 pair1 was_t was_s nt ns t0 s0
+              | 3 -> fk_lazy_delta_stepped m self (u64 tn1 | (u64 sn1 << 32)) pair1 was_t was_s nt_ns ts0
               | _ -> (code, tn1, sn1)
           )
           | _ -> (r, t0, s0)
@@ -4278,48 +4287,50 @@ let fk_lazy_delta_switch :
     (code, tn1, sn1, pair1)
   )
 
-// lines 1361 to 1368: the label stepped
+let fk_lazy_delta_put4 : mut (array u32 4) -> u32 -> u32 -> () / state :=
+  | was idx v -> match idx & 3 with
+    | 0 -> (was[0] := v;)
+    | 1 -> (was[1] := v;)
+    | 2 -> (was[2] := v;)
+    | _ -> (was[3] := v;)
+
+let fk_lazy_delta_among : ref (array u32 4) -> u32 -> bool :=
+  | was v -> match true with
+    | _ when (v = was[0]) ∨ (v = was[1]) ∨ (v = was[2]) ∨ (v = was[3]) -> true
+    | _ -> false
+
+// lines 1361 to 1368: the label stepped (8 args = zero TLS spills!)
 let fk_lazy_delta_stepped :
-  mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 -> u32 -> u32 -> u32 -> (i32, u32, u32)
+  mut ram -> u64 -> u64 -> u64 -> mut (array u32 4) -> mut (array u32 4) -> u64 -> u64 -> (i32, u32, u32)
   / alloc, state, diverge, fail escape :=
-  | m self t s pair was_t was_s nt ns t0 s0 -> (
+  | m self ts pair was_t was_s nt_ns ts0 -> (
+    let t := u32 (ts & 0xffffffff);
+    let s := u32 (ts >> 32);
+    let t0 := u32 (ts0 & 0xffffffff);
+    let s0 := u32 (ts0 >> 32);
+    let nt := u32 (nt_ns & 0xffffffff);
+    let ns := u32 (nt_ns >> 32);
     let met_t := match decide_bool (t = t0) with
       | true -> false
       | false -> (
-        st32 m (was_t + u64 (nt & 3) * 4) t0;
-        fk_lazy_delta_among m was_s t
+        fk_lazy_delta_put4 was_t nt t0;
+        fk_lazy_delta_among (ref was_s) t
       );
-    let nt2 := match decide_bool (t = t0) with
-      | true -> nt
-      | false -> nt + 1;
+    let nt2 := match decide_bool (t = t0) with | true -> nt | false -> nt + 1;
     match met_t with
       | true -> (1, t, s)
       | false -> (
         let met_s := match decide_bool (s = s0) with
           | true -> false
           | false -> (
-            st32 m (was_s + u64 (ns & 3) * 4) s0;
-            fk_lazy_delta_among m was_t s
+            fk_lazy_delta_put4 was_s ns s0;
+            fk_lazy_delta_among (ref was_t) s
           );
-        let ns2 := match decide_bool (s = s0) with
-          | true -> ns
-          | false -> ns + 1;
+        let ns2 := match decide_bool (s = s0) with | true -> ns | false -> ns + 1;
         match met_s with
           | true -> (1, t, s)
-          | false -> fk_lazy_delta_loop m self t s pair was_t was_s nt2 ns2
+          | false -> fk_lazy_delta_loop m self ts pair was_t was_s (u64 nt2 | (u64 ns2 << 32))
       )
-  )
-
-// v == was[0] || v == was[1] || v == was[2] || v == was[3]
-let fk_lazy_delta_among : mut ram -> u64 -> u32 -> bool / alloc, state, diverge, fail escape :=
-  | m was v -> (
-    let w0 := ld32 m was;
-    let w1 := ld32 m (was + 4);
-    let w2 := ld32 m (was + 8);
-    let w3 := ld32 m (was + 12);
-    match true with
-      | _ when (v = w0) ∨ (v = w1) ∨ (v = w2) ∨ (v = w3) -> true
-      | _ -> false
   )
 
 // t_n.idx =?= s_n.idx, unfolding the two structures lazily.
@@ -5121,7 +5132,7 @@ let {pub} fk_check_decl : mut ram -> u64 -> u64 -> bool / alloc, state, diverge,
     fkm_open_clear m;
     fkm_clear m 4;
     fks_trunc m 0;
-    vec_clear m (self + fk_far_stk);
+    fk_far_stk_clear m;
     m.fk_fsp_v := fkf_bottom;
     m.fk_eager_v := false;
     m.fk_shown_v := 0;
