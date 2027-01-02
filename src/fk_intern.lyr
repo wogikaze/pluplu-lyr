@@ -11,7 +11,7 @@ let env.package.machine.(
 let env.core.array.(array, slice, vec)
 let env.core.bool.(bool, false, true)
 let env.core.effect.(diverge, fail, state)
-let env.core.mem.(alloc, mut, ref)
+let env.core.mem.(alloc, mem, mut, ref)
 let env.core.num.(u8, u32, u64, u128)
 let env.core.result.(err, ok)
 let env.core.simd.(simd)
@@ -111,13 +111,9 @@ let {pub} fk_tab_zero_native : mut ram -> bool -> () / state, diverge :=
     | true -> zero_vec_u32 m.fk_tab_o
 
 let {pub} fk_tab_clone_native : mut ram -> bool -> vec u32 / alloc, state, diverge, fail escape :=
-  | m is_open -> (
-    let out := mut (vec.empty ());
-    (match is_open with
-      | false -> copy_u32_loop m.fk_tab_c 0 out
-      | true -> copy_u32_loop m.fk_tab_o 0 out);
-    out
-  )
+  | m is_open -> match is_open with
+    | false -> mem.replace m.fk_tab_c (vec.empty ())
+    | true -> mem.replace m.fk_tab_o (vec.empty ())
 
 let {pub} fk_tab_get : mut ram -> bool -> u32 -> u32 :=
   | m is_open i -> match is_open with
@@ -158,13 +154,21 @@ let {pub} fk_nl_reset : mut ram -> () / alloc, state, fail escape :=
     vec.truncate 0 m.fk_nl_o;
     vec.truncate 0 m.fk_bk_o;
     match m.shared with
-      | true -> (
-        reserve_u32 262144 m.fk_nl_c;
-        reserve_u32 131072 m.fk_bk_c;
-        reserve_u32 65536 m.fk_nl_o;
-        reserve_u32 65536 m.fk_bk_o;
-        reserve_u32 4096 m.fk_frame;
-      )
+      | true -> match m.file_len < 500000000 with
+        | true -> (
+          reserve_u32 524288 m.fk_nl_c;
+          reserve_u32 262144 m.fk_bk_c;
+          reserve_u32 131072 m.fk_nl_o;
+          reserve_u32 131072 m.fk_bk_o;
+          reserve_u32 4096 m.fk_frame;
+        )
+        | false -> (
+          reserve_u32 1048576 m.fk_nl_c;
+          reserve_u32 524288 m.fk_bk_c;
+          reserve_u32 262144 m.fk_nl_o;
+          reserve_u32 262144 m.fk_bk_o;
+          reserve_u32 4096 m.fk_frame;
+        )
       | false -> match m.file_len < 262144 with
         | true -> (
           reserve_u32 16384 m.fk_nl_c;
