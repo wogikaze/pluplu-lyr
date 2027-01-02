@@ -1,24 +1,9 @@
-// Offsets of the structs of pluplu's vec.h, in bytes. Written by scripts/layouts.py.
+// Offsets of the structs of pluplu's vec.h, in bytes.
 let env.core.num.(u64)
 
-// vec::Order  (vec.h:27)
-let {pub} vecorder_sizeof : u64 := 2048
-let {pub} vecorder_v : u64 := 0    // u8[256][8], 2048
-
-// vec::Shift  (vec.h:54)
-let {pub} vecshift_sizeof : u64 := 576
-let {pub} vecshift_from : u64 := 0    // u32[9][8], 288
-let {pub} vecshift_stay : u64 := 288    // u32[9][8], 288
-
-// vec::Kept  (vec.h:241)
-let {pub} veckept_sizeof : u64 := 64
-let {pub} veckept_w : u64 := 0    // u32[16], 64
-
 // vec::Half  (vec.h:384)
-let {pub} vechalf_sizeof : u64 := 32
 let {pub} vechalf_q : u64 := 0    // u64[4], 32
 
 // vec::Key  (vec.h:387)
-let {pub} veckey_sizeof : u64 := 64
 let {pub} veckey_lo : u64 := 0    // vec::Half, 32
 let {pub} veckey_hi : u64 := 32    // vec::Half, 32

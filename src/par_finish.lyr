@@ -1,6 +1,5 @@
 // Parallel open-row finisher over native nodes (vec u32) and copy_tab (vec u64).
-// Handles all expression kinds (t_app/lam/pi/let/proj/mdata + hi != 0 / bvar >= 22)
-// with cooperative on-demand stack helping.
+// Uses parallel 512K-row state slabs and 8-shard lock-free copy_tab.
 let env.package.const_base_h.(none_)
 let env.package.const_reader.(copytable_far, copytable_near)
 let env.package.const_store_h.(
@@ -26,6 +25,9 @@ let link_mid : u32 := 0x2000000
 let more_m : u64 := 0x20000000000000
 let nl0 : u32 := u32 (gv_no_levels & 0xffffffff)
 let nl1 : u32 := u32 (gv_no_levels >> 32)
+let slab_sh : u32 := 19
+let slab_sz : u32 := 524288
+let slab_mk : u32 := 524287
 
 let prow := (w : atomic u32, rep : atomic u32, c : atomic u32, hi : atomic u32)
 let fkey := (tag : u32, ca : u32, cb : u32, cc : u32, inn : u32, px : u64, py : u64, pz : u64)
@@ -80,59 +82,112 @@ let cthash : ref fkey -> u64 :=
     h2 ^ (h2 >> 32)
   )
 
-let fill_rows : mut (vec prow) -> u32 -> () / alloc, state, diverge, fail escape :=
-  | xs 0 -> ()
+let fill_rows : mut (vec prow) -> u32 -> bool / alloc, state, diverge :=
+  | xs 0 -> true
   | xs n -> match vec.push (prow (w := atomic.new 0, rep := atomic.new 0, c := atomic.new 0, hi := atomic.new 0)) xs with
-    | ok _ -> fill_rows xs (n - 1) | err _ -> fail no_memory
+    | ok _ -> fill_rows xs (n - 1) | err _ -> false
 
-let fill_tab : mut (vec (atomic u64)) -> u32 -> () / alloc, state, diverge, fail escape :=
-  | xs 0 -> ()
-  | xs n -> match vec.push (atomic.new 0) xs with | ok _ -> fill_tab xs (n - 1) | err _ -> fail no_memory
+let fill_tab : mut (vec (atomic u64)) -> u32 -> bool / alloc, state, diverge :=
+  | xs 0 -> true
+  | xs n -> match vec.push (atomic.new 0) xs with | ok _ -> fill_tab xs (n - 1) | err _ -> false
 
-let ldw : slice u32 -> ref (vec prow) -> u32 -> u32 / sync :=
-  | ns st id -> (
-    let ie := d3 id;
-    match ie < vec.len st with
-      | false -> 0
-      | true -> match atomic.load (ref st[ie].w) acquire with
-        | 0 -> (
-          let i0 := id << 1;
-          match true with
-            | _ when (i0 < 0xfffffffa) ∧ (i0 + 4 < slice.len ns) -> (
-              let vn := ns[i0];
-              let r := match vn & f_ready with
-                | 0 -> (match vn & 15 with
-                  | 0 -> (let av := ns[i0 + 1]; match decide_bool (vn = 0) ∧ (av < sup_bits) with | true -> ((u32 1 << ((9 + av) & 31)) | f_ready) | false -> 0)
-                  | 1 -> match decide_bool (vn = 1) ∧ decide_bool (ns[i0 + 1] = 0) with | true -> (t_sort | f_ready) | false -> 0
-                  | 2 -> match decide_bool (vn = 2) ∧ decide_bool (ns[i0 + 2] = nl0) ∧ decide_bool (ns[i0 + 3] = nl1) with | true -> (t_const | f_ready) | false -> 0
-                  | 8 -> (vn | f_ready) | 9 -> (vn | f_ready) | 10 -> (vn | f_ready) | _ -> 0)
-                | _ -> (let h := ns[i0 + 4]; (match h with | 0 -> () | _ -> atomic.store (ref st[ie].hi) h relaxed); vn);
-              (match r with | 0 -> () | _ -> atomic.store (ref st[ie].w) r release); r
-            )
-            | _ -> 0
-        )
-        | v -> v
+let mk_one_slab : u32 -> (vec prow, bool) / alloc, state, diverge :=
+  | cnt -> (
+    let v : vec prow := mut (vec.empty ());
+    let ok1 := match reserve cnt v with | err _ -> false | ok _ -> fill_rows v cnt;
+    (v, ok1)
   )
 
-let ldc : ref (vec prow) -> u32 -> u32 -> u32 / sync :=
+let mk_slabs_rev : u32 -> u32 -> u32 -> mut (vec (vec prow)) -> bool / alloc, state, diverge :=
+  | tid s nn dst -> (
+    let rem := nn - (s << slab_sh);
+    let cnt := match slab_sz < rem with | true -> slab_sz | false -> rem;
+    let (sl, ok1) := mk_one_slab cnt;
+    match ok1 with
+      | false -> false
+      | true -> match vec.push sl dst with
+        | err _ -> false
+        | ok _ -> match tid < s with | true -> mk_slabs_rev tid (s - 8) nn dst | false -> true
+  )
+
+let last_slab_for : u32 -> u32 -> u32 / diverge :=
+  | s nslabs -> match (s + 8) < nslabs with | true -> last_slab_for (s + 8) nslabs | false -> s
+
+let init_worker : u32 -> u32 -> u32 -> (vec (vec prow), vec (atomic u64), bool) / alloc, state, diverge :=
+  | tid nn ssz -> (
+    let nslabs := (nn + slab_mk) >> slab_sh;
+    let slabs : vec (vec prow) := mut (vec.empty ());
+    let ok1 := match tid < nslabs with | false -> true | true -> mk_slabs_rev tid (last_slab_for tid nslabs) nn slabs;
+    let shard : vec (atomic u64) := mut (vec.empty ());
+    let ok2 := match ok1 with
+      | false -> false
+      | true -> match reserve ssz shard with | err _ -> false | ok _ -> fill_tab shard ssz;
+    (slabs, shard, ok1 ∧ ok2)
+  )
+
+let st_ldw_rlx : ref (vec (vec prow)) -> u32 -> u32 / sync :=
+  | st ie -> (let s := ie >> slab_sh; match s < vec.len st with | false -> 1 | true -> (let sl := ref st[s]; let o := ie & slab_mk; match o < vec.len sl with | false -> 1 | true -> atomic.load (ref sl[o].w) relaxed))
+
+let st_stw : ref (vec (vec prow)) -> u32 -> u32 -> () / sync :=
+  | st ie v -> (let s := ie >> slab_sh; match s < vec.len st with | false -> () | true -> (let sl := ref st[s]; let o := ie & slab_mk; match o < vec.len sl with | false -> () | true -> atomic.store (ref sl[o].w) v release))
+
+let st_stw_rlx : ref (vec (vec prow)) -> u32 -> u32 -> () / sync :=
+  | st ie v -> (let s := ie >> slab_sh; match s < vec.len st with | false -> () | true -> (let sl := ref st[s]; let o := ie & slab_mk; match o < vec.len sl with | false -> () | true -> atomic.store (ref sl[o].w) v relaxed))
+
+let st_strep : ref (vec (vec prow)) -> u32 -> u32 -> () / sync :=
+  | st ie v -> (let s := ie >> slab_sh; match s < vec.len st with | false -> () | true -> (let sl := ref st[s]; let o := ie & slab_mk; match o < vec.len sl with | false -> () | true -> atomic.store (ref sl[o].rep) v relaxed))
+
+let st_sthi : ref (vec (vec prow)) -> u32 -> u32 -> () / sync :=
+  | st ie v -> (let s := ie >> slab_sh; match s < vec.len st with | false -> () | true -> (let sl := ref st[s]; let o := ie & slab_mk; match o < vec.len sl with | false -> () | true -> atomic.store (ref sl[o].hi) v relaxed))
+
+let ldw_sl : slice u32 -> ref (vec prow) -> u32 -> u32 -> u32 / sync :=
+  | ns sl id o when o < vec.len sl -> match atomic.load (ref sl[o].w) acquire with
+    | 0 -> (
+      let i0 := id << 1;
+      match true with
+        | _ when (i0 < 0xfffffffa) ∧ (i0 + 4 < slice.len ns) -> (
+          let vn := ns[i0];
+          let r := match vn & f_ready with
+            | 0 -> (match vn & 15 with
+              | 0 -> (let av := ns[i0 + 1]; match decide_bool (vn = 0) ∧ (av < sup_bits) with | true -> ((u32 1 << ((9 + av) & 31)) | f_ready) | false -> 0)
+              | 1 -> match decide_bool (vn = 1) ∧ decide_bool (ns[i0 + 1] = 0) with | true -> (t_sort | f_ready) | false -> 0
+              | 2 -> match decide_bool (vn = 2) ∧ decide_bool (ns[i0 + 2] = nl0) ∧ decide_bool (ns[i0 + 3] = nl1) with | true -> (t_const | f_ready) | false -> 0
+              | 8 -> (vn | f_ready) | 9 -> (vn | f_ready) | 10 -> (vn | f_ready) | _ -> 0)
+            | _ -> (let h := ns[i0 + 4]; (match h with | 0 -> () | _ -> atomic.store (ref sl[o].hi) h relaxed); vn);
+          (match r with | 0 -> () | _ -> atomic.store (ref sl[o].w) r release); r
+        )
+        | _ -> 0
+    )
+    | v -> v
+  | _ _ _ _ -> 0
+
+let ldw : slice u32 -> ref (vec (vec prow)) -> u32 -> u32 / sync :=
+  | ns st id -> (let ie := d3 id; let s := ie >> slab_sh; match s < vec.len st with | false -> 0 | true -> ldw_sl ns st[s] id (ie & slab_mk))
+
+let ldc : ref (vec (vec prow)) -> u32 -> u32 -> u32 / sync :=
   | st id w -> match w & 15 with
     | 0 -> none_
-    | _ -> match w & f_copy with | 0 -> id | _ -> (let ie := d3 id; match ie < vec.len st with | true -> atomic.load (ref st[ie].rep) relaxed | false -> 0)
+    | _ -> match w & f_copy with | 0 -> id | _ -> (let ie := d3 id; let s := ie >> slab_sh; match s < vec.len st with | false -> 0 | true -> (let sl := ref st[s]; let o := ie & slab_mk; match o < vec.len sl with | false -> 0 | true -> atomic.load (ref sl[o].rep) relaxed))
 
-let ldh : slice u32 -> ref (vec prow) -> u32 -> u32 / sync :=
+let ldh : slice u32 -> ref (vec (vec prow)) -> u32 -> u32 / sync :=
   | ns st id -> (
-    let ie := d3 id;
-    match ie < vec.len st with
+    let ie := d3 id; let s := ie >> slab_sh;
+    match s < vec.len st with
       | false -> 0
-      | true -> match atomic.load (ref st[ie].hi) relaxed with
-        | 0 -> (let j := (id << 1) + 4; match j < slice.len ns with | true -> ns[j] | false -> 0)
-        | h -> h
+      | true -> (
+        let sl := ref st[s]; let o := ie & slab_mk;
+        match o < vec.len sl with
+          | false -> 0
+          | true -> match atomic.load (ref sl[o].hi) relaxed with
+            | 0 -> (let j := (id << 1) + 4; match j < slice.len ns with | true -> ns[j] | false -> 0)
+            | h -> h
+      )
   )
 
-let ldm : slice u32 -> ref (vec prow) -> u32 -> u32 -> u64 / sync :=
+let ldm : slice u32 -> ref (vec (vec prow)) -> u32 -> u32 -> u64 / sync :=
   | ns st id w -> (let lo := u64 ((w >> 9) & 4194303); match w < 0x80000000 with | true -> lo | false -> (lo | (u64 (ldh ns st id) << 22)))
 
-let same_far_let : slice u32 -> ref (vec prow) -> u32 -> ref fkey -> u64 -> u64 -> bool / sync, diverge :=
+let same_far_let : slice u32 -> ref (vec (vec prow)) -> u32 -> ref fkey -> u64 -> u64 -> bool / sync, diverge :=
   | ns st c k ox oy -> (
     let cw := ldw ns st c;
     match cw & f_ready with
@@ -145,7 +200,7 @@ let same_far_let : slice u32 -> ref (vec prow) -> u32 -> ref fkey -> u64 -> u64 
       )
   )
 
-let same_far : slice u32 -> ref (vec prow) -> u32 -> ref fkey -> bool / sync, diverge :=
+let same_far : slice u32 -> ref (vec (vec prow)) -> u32 -> ref fkey -> bool / sync, diverge :=
   | ns st q k -> (
     let i := q << 1;
     match true with
@@ -191,7 +246,7 @@ let same_far : slice u32 -> ref (vec prow) -> u32 -> ref fkey -> bool / sync, di
       | _ -> false
   )
 
-let same_in_f : slice u32 -> ref (vec prow) -> u32 -> u64 -> u64 -> u64 -> bool / sync, diverge :=
+let same_in_f : slice u32 -> ref (vec (vec prow)) -> u32 -> u64 -> u64 -> u64 -> bool / sync, diverge :=
   | ns st q id_tag ca_cb xy -> (
     let i := q << 1; let tag := u32 (id_tag >> 32);
     match true with
@@ -223,30 +278,40 @@ let same_in_f : slice u32 -> ref (vec prow) -> u32 -> u64 -> u64 -> u64 -> bool 
       | _ -> false
   )
 
-let tab_probe_f : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> u32 / sync, diverge :=
-  | ns st tab h id_tag ca_cb xy i0 k -> match k < copytable_near + copytable_far with
-    | false -> u32 (id_tag & 0xffffffff)
-    | true -> (
-      let i := match decide_bool (k = copytable_near) with | true -> h >> 20 | false -> i0;
-      let idx := u32 ((i & u64 (vec.len tab - 1)) & 0xffffffff);
-      match idx < vec.len tab with
-        | false -> u32 (id_tag & 0xffffffff)
+let tab_probe_f : slice u32 -> ref (vec (vec prow)) -> ref (vec (vec (atomic u64))) -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 / sync, diverge :=
+  | ns st tab h id_tag ca_cb xy ik -> (
+    let k := u32 (ik >> 32); let id := u32 (id_tag & 0xffffffff);
+    match k < copytable_near + copytable_far with
+      | false -> id
+      | true -> match 0 < vec.len tab with
+        | false -> id
         | true -> (
-          let id := u32 (id_tag & 0xffffffff);
-          let sl := ref tab[idx]; let cur := atomic.load sl acquire;
-          let got := match cur with | 0 -> (match atomic.compare_exchange sl 0 (((h >> 32) << 32) | u64 (id + 1)) acq_rel acquire with | ok _ -> u64 0 | err a -> a) | _ -> cur;
-          match got with
-            | 0 -> id
-            | _ -> (
-              let hit := match decide_bool ((got >> 32) = (h >> 32)) with
-                | false -> none_
-                | true -> (let r := u32 (got & 0xffffffff) - 1; match decide_bool (r = id) with | true -> r | false -> match same_in_f ns st r id_tag ca_cb xy with | true -> r | false -> none_);
-              match decide_bool (hit = none_) with | false -> hit | true -> tab_probe_f ns st tab h id_tag ca_cb xy (i + 1) (k + 1)
+          let ssz := vec.len tab[0];
+          let i := match decide_bool (k = copytable_near) with | true -> u32 ((h >> 20) & 0xffffffff) | false -> u32 (ik & 0xffffffff);
+          let sh := (i >> (ctz32 ssz & 31)) & 7; let off := i & (ssz - 1);
+          match sh < vec.len tab with
+            | false -> id
+            | true -> (
+              let sv := ref tab[sh];
+              match off < vec.len sv with
+                | false -> id
+                | true -> (
+                  let sl := ref sv[off]; let cur := atomic.load sl acquire;
+                  let got := match cur with | 0 -> (match atomic.compare_exchange sl 0 (((h >> 32) << 32) | u64 (id + 1)) acq_rel acquire with | ok _ -> u64 0 | err a -> a) | _ -> cur;
+                  match got with
+                    | 0 -> id
+                    | _ -> (
+                      let hit := match decide_bool ((got >> 32) = (h >> 32)) with
+                        | false -> none_
+                        | true -> (let r := u32 (got & 0xffffffff) - 1; match decide_bool (r = id) with | true -> r | false -> match same_in_f ns st r id_tag ca_cb xy with | true -> r | false -> none_);
+                      match decide_bool (hit = none_) with | false -> hit | true -> tab_probe_f ns st tab h id_tag ca_cb xy (u64 (i + 1) | (u64 (k + 1) << 32))
+                    )
+                )
             )
         )
-    )
+  )
 
-let copy_tab_f : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u32 -> u64 -> u64 -> u64 -> u32 / sync, diverge :=
+let copy_tab_f : slice u32 -> ref (vec (vec prow)) -> ref (vec (vec (atomic u64))) -> u32 -> u64 -> u64 -> u64 -> u32 / sync, diverge :=
   | ns st tab h id_tag ca_cb xy -> (
     let tag := u32 (id_tag >> 32); let ca := u32 (ca_cb & 0xffffffff); let cb := u32 (ca_cb >> 32);
     let x := u64 (xy & 0xffffffff); let y0 := u64 (xy >> 32);
@@ -262,13 +327,13 @@ let copy_tab_f : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u32 ->
     let b4 := match bo & (bo - 1) with | 0 -> u64 0 | _ -> u64 1;
     let h2 := (h1 ^ (h1 >> 31) ^ (b0 | (b1 << 1) | (b2 << 2) | (b3 << 3) | (b4 << 4))) * 0xC2B2AE3D27D4EB4F;
     let hv := h2 ^ (h2 >> 32);
-    let nr := match decide_bool (h = none_) with | true -> hv >> 24 | false -> u64 h >> 2;
-    tab_probe_f ns st tab hv id_tag ca_cb xy (nr + (hv & u64 (copytable_near - 1))) 0
+    let nr := match decide_bool (h = none_) with | true -> u32 ((hv >> 24) & 0xffffffff) | false -> (h >> 2);
+    tab_probe_f ns st tab hv id_tag ca_cb xy (u64 (nr + u32 (hv & u64 (copytable_near - 1))))
   )
 
-let try_slot_f : slice u32 -> ref (vec prow) -> ref (atomic u32) -> u32 -> u32 -> u64 -> u64 -> u64 -> u32 / sync, diverge :=
-  | ns st slot h mine id_tag ca_cb xy -> (
-    let id := u32 (id_tag & 0xffffffff);
+let try_slot_f : slice u32 -> ref (vec (vec prow)) -> ref (atomic u32) -> u64 -> u64 -> u64 -> u64 -> u32 / sync, diverge :=
+  | ns st slot hm id_tag ca_cb xy -> (
+    let id := u32 (id_tag & 0xffffffff); let h := u32 (hm & 0xffffffff); let mine := u32 (hm >> 32);
     let q0 := atomic.load slot acquire;
     let q := match q0 with | 0 when (id - h + link_mid - 1) < 0x3FFFFFF -> (match atomic.compare_exchange slot 0 mine acq_rel acquire with | ok _ -> 0 | err a -> a) | _ -> q0;
     match q with
@@ -280,33 +345,39 @@ let try_slot_f : slice u32 -> ref (vec prow) -> ref (atomic u32) -> u32 -> u32 -
       | _ -> none_
   )
 
-let copy_in_f : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u32 -> u64 -> u64 -> u64 -> u32 / sync, diverge :=
+let copy_in_f : slice u32 -> ref (vec (vec prow)) -> ref (vec (vec (atomic u64))) -> u32 -> u64 -> u64 -> u64 -> u32 / sync, diverge :=
   | ns st tab h id_tag ca_cb xy -> match decide_bool (h = none_) with
     | true -> copy_tab_f ns st tab h id_tag ca_cb xy
     | false -> (
-      let hie := d3 h;
-      match hie < vec.len st with
+      let hie := d3 h; let hs := hie >> slab_sh; let ho := hie & slab_mk;
+      match hs < vec.len st with
         | false -> copy_tab_f ns st tab h id_tag ca_cb xy
         | true -> (
-          let id := u32 (id_tag & 0xffffffff); let tag := u32 (id_tag >> 32);
-          let ca := u32 (ca_cb & 0xffffffff); let cb := u32 (ca_cb >> 32);
-          let x := u64 (xy & 0xffffffff); let y0 := u64 (xy >> 32);
-          let inn := match tag with | 3 -> u32 0 | _ -> u32 (y0 & 1);
-          let py := match tag with | 3 -> y0 | _ -> (y0 >> 1);
-          let mine := ((id - h + link_mid) << 6) | pmark tag ca cb 0 inn x py;
-          let r1 := try_slot_f ns st (ref st[hie].rep) h mine id_tag ca_cb xy;
-          match decide_bool (r1 = none_) with
-            | false -> r1
+          let hsl := ref st[hs];
+          match ho < vec.len hsl with
+            | false -> copy_tab_f ns st tab h id_tag ca_cb xy
             | true -> (
-              let hi0 := h << 1;
-              match (hi0 < slice.len ns) ∧ decide_bool ((ns[hi0] & 15) = t_app) with
-                | false -> copy_tab_f ns st tab h id_tag ca_cb xy
-                | true -> (let r2 := try_slot_f ns st (ref st[hie].c) h mine id_tag ca_cb xy; match decide_bool (r2 = none_) with | false -> r2 | true -> copy_tab_f ns st tab h id_tag ca_cb xy)
+              let id := u32 (id_tag & 0xffffffff); let tag := u32 (id_tag >> 32);
+              let ca := u32 (ca_cb & 0xffffffff); let cb := u32 (ca_cb >> 32);
+              let x := u64 (xy & 0xffffffff); let y0 := u64 (xy >> 32);
+              let inn := match tag with | 3 -> u32 0 | _ -> u32 (y0 & 1);
+              let py := match tag with | 3 -> y0 | _ -> (y0 >> 1);
+              let mine := ((id - h + link_mid) << 6) | pmark tag ca cb 0 inn x py;
+              let hm := u64 h | (u64 mine << 32);
+              let r1 := try_slot_f ns st (ref hsl[ho].rep) hm id_tag ca_cb xy;
+              match decide_bool (r1 = none_) with
+                | false -> r1
+                | true -> (
+                  let hi0 := h << 1;
+                  match (hi0 < slice.len ns) ∧ decide_bool ((ns[hi0] & 15) = t_app) with
+                    | false -> copy_tab_f ns st tab h id_tag ca_cb xy
+                    | true -> (let r2 := try_slot_f ns st (ref hsl[ho].c) hm id_tag ca_cb xy; match decide_bool (r2 = none_) with | false -> r2 | true -> copy_tab_f ns st tab h id_tag ca_cb xy)
+                )
             )
         )
     )
 
-let try_slot : slice u32 -> ref (vec prow) -> ref (atomic u32) -> u32 -> u32 -> u32 -> ref fkey -> u32 / sync, diverge :=
+let try_slot : slice u32 -> ref (vec (vec prow)) -> ref (atomic u32) -> u32 -> u32 -> u32 -> ref fkey -> u32 / sync, diverge :=
   | ns st slot h mine id k -> (
     let q0 := atomic.load slot acquire;
     let q := match q0 with | 0 when (id - h + link_mid - 1) < 0x3FFFFFF -> (match atomic.compare_exchange slot 0 mine acq_rel acquire with | ok _ -> 0 | err a -> a) | _ -> q0;
@@ -319,86 +390,96 @@ let try_slot : slice u32 -> ref (vec prow) -> ref (atomic u32) -> u32 -> u32 -> 
       | _ -> none_
   )
 
-let tab_probe : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u64 -> u64 -> u32 -> ref fkey -> u64 -> u32 -> u32 / sync, diverge :=
-  | ns st tab m h id fk i0 k -> match k < copytable_near + copytable_far with
+let tab_probe : slice u32 -> ref (vec (vec prow)) -> ref (vec (vec (atomic u64))) -> u64 -> u32 -> ref fkey -> u32 -> u32 -> u32 / sync, diverge :=
+  | ns st tab h id fk i0 k -> match k < copytable_near + copytable_far with
     | false -> id
-    | true -> (
-      let i := match decide_bool (k = copytable_near) with | true -> h >> 20 | false -> i0;
-      let idx := u32 ((i & m) & 0xffffffff);
-      match idx < vec.len tab with
-        | false -> id
-        | true -> (
-          let sl := ref tab[idx]; let cur := atomic.load sl acquire;
-          let got := match cur with | 0 -> (match atomic.compare_exchange sl 0 (((h >> 32) << 32) | u64 (id + 1)) acq_rel acquire with | ok _ -> u64 0 | err a -> a) | _ -> cur;
-          match got with
-            | 0 -> id
-            | _ -> (
-              let hit := match decide_bool ((got >> 32) = (h >> 32)) with
-                | false -> none_
-                | true -> (let r := u32 (got & 0xffffffff) - 1; match decide_bool (r = id) with | true -> r | false -> match same_far ns st r fk with | true -> r | false -> none_);
-              match decide_bool (hit = none_) with | false -> hit | true -> tab_probe ns st tab m h id fk (i + 1) (k + 1)
-            )
-        )
-    )
+    | true -> match 0 < vec.len tab with
+      | false -> id
+      | true -> (
+        let ssz := vec.len tab[0];
+        let i := match decide_bool (k = copytable_near) with | true -> u32 ((h >> 20) & 0xffffffff) | false -> i0;
+        let sh := (i >> (ctz32 ssz & 31)) & 7; let off := i & (ssz - 1);
+        match sh < vec.len tab with
+          | false -> id
+          | true -> (
+            let sv := ref tab[sh];
+            match off < vec.len sv with
+              | false -> id
+              | true -> (
+                let sl := ref sv[off]; let cur := atomic.load sl acquire;
+                let got := match cur with | 0 -> (match atomic.compare_exchange sl 0 (((h >> 32) << 32) | u64 (id + 1)) acq_rel acquire with | ok _ -> u64 0 | err a -> a) | _ -> cur;
+                match got with
+                  | 0 -> id
+                  | _ -> (
+                    let hit := match decide_bool ((got >> 32) = (h >> 32)) with
+                      | false -> none_
+                      | true -> (let r := u32 (got & 0xffffffff) - 1; match decide_bool (r = id) with | true -> r | false -> match same_far ns st r fk with | true -> r | false -> none_);
+                    match decide_bool (hit = none_) with | false -> hit | true -> tab_probe ns st tab h id fk (i + 1) (k + 1)
+                  )
+              )
+          )
+      )
 
-let copy_tab_in : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u64 -> u32 -> u32 -> ref fkey -> u32 / sync, diverge :=
-  | ns st tab m id h k -> (
+let copy_tab_in : slice u32 -> ref (vec (vec prow)) -> ref (vec (vec (atomic u64))) -> u32 -> u32 -> ref fkey -> u32 / sync, diverge :=
+  | ns st tab id h k -> (
     let hv := cthash k;
-    let nr := match decide_bool (h = none_) with | true -> hv >> 24 | false -> u64 h >> 2;
-    tab_probe ns st tab m hv id k (nr + (hv & u64 (copytable_near - 1))) 0
+    let nr := match decide_bool (h = none_) with | true -> u32 ((hv >> 24) & 0xffffffff) | false -> (h >> 2);
+    tab_probe ns st tab hv id k (nr + u32 (hv & u64 (copytable_near - 1))) 0
   )
 
-let copy_in : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u64 -> u32 -> u32 -> ref fkey -> u32 / sync, diverge :=
-  | ns st tab m id h k -> match decide_bool (h = none_) with
-    | true -> copy_tab_in ns st tab m id h k
+let copy_in : slice u32 -> ref (vec (vec prow)) -> ref (vec (vec (atomic u64))) -> u32 -> u32 -> ref fkey -> u32 / sync, diverge :=
+  | ns st tab id h k -> match decide_bool (h = none_) with
+    | true -> copy_tab_in ns st tab id h k
     | false -> (
-      let hie := d3 h;
-      match hie < vec.len st with
-        | false -> copy_tab_in ns st tab m id h k
+      let hie := d3 h; let hs := hie >> slab_sh; let ho := hie & slab_mk;
+      match hs < vec.len st with
+        | false -> copy_tab_in ns st tab id h k
         | true -> (
-          let mine := ((id - h + link_mid) << 6) | pmark k.tag k.ca k.cb k.cc k.inn k.px k.py;
-          let r1 := try_slot ns st (ref st[hie].rep) h mine id k;
-          match decide_bool (r1 = none_) with
-            | false -> r1
+          let hsl := ref st[hs];
+          match ho < vec.len hsl with
+            | false -> copy_tab_in ns st tab id h k
             | true -> (
-              let hi0 := h << 1;
-              match (hi0 < slice.len ns) ∧ decide_bool ((ns[hi0] & 15) = t_app) with
-                | false -> copy_tab_in ns st tab m id h k
-                | true -> (let r2 := try_slot ns st (ref st[hie].c) h mine id k; match decide_bool (r2 = none_) with | false -> r2 | true -> copy_tab_in ns st tab m id h k)
+              let mine := ((id - h + link_mid) << 6) | pmark k.tag k.ca k.cb k.cc k.inn k.px k.py;
+              let r1 := try_slot ns st (ref hsl[ho].rep) h mine id k;
+              match decide_bool (r1 = none_) with
+                | false -> r1
+                | true -> (
+                  let hi0 := h << 1;
+                  match (hi0 < slice.len ns) ∧ decide_bool ((ns[hi0] & 15) = t_app) with
+                    | false -> copy_tab_in ns st tab id h k
+                    | true -> (let r2 := try_slot ns st (ref hsl[ho].c) h mine id k; match decide_bool (r2 = none_) with | false -> r2 | true -> copy_tab_in ns st tab id h k)
+                )
             )
         )
     )
 
-let st_done : ref (vec prow) -> u32 -> u32 -> u32 -> u32 -> () / sync :=
-  | st ie hi wd r when ie < vec.len st -> (
-    (match hi with | 0 -> () | _ -> atomic.store (ref st[ie].hi) hi relaxed);
+let st_done : ref (vec (vec prow)) -> u32 -> u32 -> u32 -> u32 -> () / sync :=
+  | st ie hi wd r -> (
+    (match hi with | 0 -> () | _ -> st_sthi st ie hi);
     match decide_bool (r = ie * 3) with
-      | true -> atomic.store (ref st[ie].w) wd release
-      | false -> (atomic.store (ref st[ie].rep) r relaxed; atomic.store (ref st[ie].w) (wd | f_copy) release)
+      | true -> st_stw st ie wd
+      | false -> (st_strep st ie r; st_stw st ie (wd | f_copy))
   )
-  | _ _ _ _ _ -> ()
 
 let push32 : mut (vec u32) -> u32 -> () / alloc, state := | xs v -> match vec.push v xs with | ok _ -> () | err _ -> ()
 
-let drain_stk : ref (vec prow) -> mut (vec u32) -> mut (vec u32) -> () / alloc, state, sync, diverge :=
+let drain_stk : ref (vec (vec prow)) -> mut (vec u32) -> mut (vec u32) -> () / alloc, state, sync, diverge :=
   | st stk def -> match vec.pop stk with
     | none -> ()
     | some ie -> (
-      (match ie < vec.len st with
-        | true -> match atomic.load (ref st[ie].w) relaxed with | 0 -> (atomic.store (ref st[ie].w) 1 relaxed; push32 def (ie * 3)) | _ -> ()
-        | false -> push32 def (ie * 3));
+      (match st_ldw_rlx st ie with | 0 -> (st_stw_rlx st ie 1; push32 def (ie * 3)) | _ -> ());
       drain_stk st stk def
     )
 
-let fin_app_far : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / sync, diverge :=
-  | ns st tab m ie kd a b v w -> (
+let fin_app_far : slice u32 -> ref (vec (vec prow)) -> ref (vec (vec (atomic u64))) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / sync, diverge :=
+  | ns st tab ie kd a b v w -> (
     let id := ie * 3;
     match kd with
       | 3 -> (
         let at := (v | w) & (f_lparam | 0xFFFFFE00); let hi := ldh ns st a | ldh ns st b;
         match decide_bool ((hi & hi_more) = 0) with
           | false -> (st_done st ie hi (at | kd | f_ready) id; 0)
-          | true -> (let ca := ldc st a v; let cb := ldc st b w; let k := fkey (tag := t_app, ca := ca, cb := cb, cc := 0, inn := 0, px := ldm ns st a v, py := ldm ns st b w, pz := 0); st_done st ie hi (at | kd | f_ready) (copy_in ns st tab m id (new32 ca cb) (ref k)); 0)
+          | true -> (let ca := ldc st a v; let cb := ldc st b w; let k := fkey (tag := t_app, ca := ca, cb := cb, cc := 0, inn := 0, px := ldm ns st a v, py := ldm ns st b w, pz := 0); st_done st ie hi (at | kd | f_ready) (copy_in ns st tab id (new32 ca cb) (ref k)); 0)
       )
       | _ -> (
         let mx := ldm ns st a v; let my := ldm ns st b w; let fl := (v | w) & f_lparam;
@@ -406,36 +487,35 @@ let fin_app_far : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u64 -
           | false -> (let mm := mx | ((my & ~more_m) >> 1) | more_m | ((my & more_m) >> 1); st_done st ie (u32 ((mm >> 22) & 0xffffffff)) (kd | fl | ((u32 (mm & 4194303) | sup_ovf) << 9) | f_ready) id; 0)
           | true -> match mx | (my >> 1) with
             | 0 -> (st_done st ie 0 (kd | fl | f_ready) id; 0)
-            | mm -> (let hi := u32 ((mm >> 22) & 0xffffffff); let ov := match hi with | 0 -> u32 0 | _ -> sup_ovf; let ca := ldc st a v; let cb := ldc st b w; let tg := match decide_bool ((kd & 15) = t_lam) with | true -> t_lam | false -> t_pi; let k := fkey (tag := tg, ca := ca, cb := cb, cc := 0, inn := u32 (my & 1), px := mx, py := my >> 1, pz := 0); st_done st ie hi (kd | fl | ((u32 (mm & 4194303) | ov) << 9) | f_ready) (copy_in ns st tab m id (new32 ca cb) (ref k)); 0)
+            | mm -> (let hi := u32 ((mm >> 22) & 0xffffffff); let ov := match hi with | 0 -> u32 0 | _ -> sup_ovf; let ca := ldc st a v; let cb := ldc st b w; let tg := match decide_bool ((kd & 15) = t_lam) with | true -> t_lam | false -> t_pi; let k := fkey (tag := tg, ca := ca, cb := cb, cc := 0, inn := u32 (my & 1), px := mx, py := my >> 1, pz := 0); st_done st ie hi (kd | fl | ((u32 (mm & 4194303) | ov) << 9) | f_ready) (copy_in ns st tab id (new32 ca cb) (ref k)); 0)
       )
   )
 
-let try_app : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u64 -> u32 -> u32 -> u32 -> u32 -> mut (vec u32) -> u32 / alloc, state, sync, diverge :=
-  | ns st tab m ie kd a b stk when ie < vec.len st -> (
+let try_app : slice u32 -> ref (vec (vec prow)) -> ref (vec (vec (atomic u64))) -> u32 -> u32 -> u32 -> u32 -> mut (vec u32) -> u32 / alloc, state, sync, diverge :=
+  | ns st tab ie kd a b stk -> (
     let v := ldw ns st a; let w := ldw ns st b;
     match decide_bool (v = 1) ∨ decide_bool (w = 1) with
       | true -> 2
       | false -> match v & w & f_ready with
         | 0 -> match vec.len stk < 8192 with | false -> 2 | true -> (push32 stk ie; (match v & f_ready with | 0 -> push32 stk (d3 a) | _ -> ()); (match w & f_ready with | 0 -> push32 stk (d3 b) | _ -> ()); 1)
         | _ -> match (v | w) < 0x80000000 with
-          | false -> fin_app_far ns st tab m ie kd a b v w
+          | false -> fin_app_far ns st tab ie kd a b v w
           | true -> (
             let id := ie * 3; let x := v >> 9; let y := w >> 9;
             let rd := match kd with | 3 -> (x | y) | _ -> (x | (y >> 1));
             let wd := ((v | w) & f_lparam) | (rd << 9) | kd | f_ready;
             match rd with
-              | 0 -> (atomic.store (ref st[ie].w) wd release; 0)
+              | 0 -> (st_stw st ie wd; 0)
               | _ -> (
                 let ca := ldc st a v; let cb := ldc st b w;
                 let act := copy_in_f ns st tab (new32 ca cb) (u64 id | (u64 kd << 32)) (u64 ca | (u64 cb << 32)) (u64 x | (u64 y << 32));
-                match decide_bool (act = id) with | true -> (atomic.store (ref st[ie].w) wd release; 0) | false -> (atomic.store (ref st[ie].rep) act relaxed; atomic.store (ref st[ie].w) (wd | f_copy) release; 0)
+                match decide_bool (act = id) with | true -> (st_stw st ie wd; 0) | false -> (st_strep st ie act; st_stw st ie (wd | f_copy); 0)
               )
           )
   )
-  | _ _ _ _ _ _ _ _ _ -> 2
 
-let try_let : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> mut (vec u32) -> u32 / alloc, state, sync, diverge :=
-  | ns st tab m ie kd a b c stk -> (
+let try_let : slice u32 -> ref (vec (vec prow)) -> ref (vec (vec (atomic u64))) -> u32 -> u32 -> u32 -> u32 -> u32 -> mut (vec u32) -> u32 / alloc, state, sync, diverge :=
+  | ns st tab ie kd a b c stk -> (
     let x := ldw ns st a; let y := ldw ns st b; let z := ldw ns st c;
     match decide_bool (x = 1) ∨ decide_bool (y = 1) ∨ decide_bool (z = 1) with
       | true -> 2
@@ -447,12 +527,12 @@ let try_let : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u64 -> u3
             | false -> (let mm := mx | my | ((mz & ~more_m) >> 1) | more_m | ((mz & more_m) >> 1); st_done st ie (u32 ((mm >> 22) & 0xffffffff)) (kd | fl | ((u32 (mm & 4194303) | sup_ovf) << 9) | f_ready) id; 0)
             | true -> match mx | my | (mz >> 1) with
               | 0 -> (st_done st ie 0 (kd | fl | f_ready) id; 0)
-              | mm -> (let hi := u32 ((mm >> 22) & 0xffffffff); let ov := match hi with | 0 -> u32 0 | _ -> sup_ovf; let ca := ldc st a x; let cb := ldc st b y; let cc := ldc st c z; let k := fkey (tag := t_let, ca := ca, cb := cb, cc := cc, inn := u32 (mz & 1), px := mx, py := my, pz := mz >> 1); st_done st ie hi (kd | fl | ((u32 (mm & 4194303) | ov) << 9) | f_ready) (copy_in ns st tab m id (new32 (new32 ca cb) cc) (ref k)); 0)
+              | mm -> (let hi := u32 ((mm >> 22) & 0xffffffff); let ov := match hi with | 0 -> u32 0 | _ -> sup_ovf; let ca := ldc st a x; let cb := ldc st b y; let cc := ldc st c z; let k := fkey (tag := t_let, ca := ca, cb := cb, cc := cc, inn := u32 (mz & 1), px := mx, py := my, pz := mz >> 1); st_done st ie hi (kd | fl | ((u32 (mm & 4194303) | ov) << 9) | f_ready) (copy_in ns st tab id (new32 (new32 ca cb) cc) (ref k)); 0)
         )
   )
 
-let try_unary : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool -> mut (vec u32) -> u32 / alloc, state, sync, diverge :=
-  | ns st tab m ie kd a b child is_proj stk -> (
+let try_unary : slice u32 -> ref (vec (vec prow)) -> ref (vec (vec (atomic u64))) -> u32 -> u32 -> u32 -> u32 -> u32 -> bool -> mut (vec u32) -> u32 / alloc, state, sync, diverge :=
+  | ns st tab ie kd a b child is_proj stk -> (
     let x := ldw ns st child;
     match decide_bool (x = 1) with
       | true -> 2
@@ -468,127 +548,195 @@ let try_unary : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u64 -> 
               let k := match is_proj with
                 | true -> fkey (tag := t_proj, ca := a, cb := b, cc := cl, inn := 0, px := 0, py := 0, pz := 0)
                 | false -> fkey (tag := t_mdata, ca := cl, cb := 0, cc := 0, inn := 0, px := 0, py := 0, pz := 0);
-              st_done st ie hi (kd | at | f_ready) (copy_in ns st tab m id cl (ref k)); 0
+              st_done st ie hi (kd | at | f_ready) (copy_in ns st tab id cl (ref k)); 0
             )
         )
   )
 
-let try_other : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> mut (vec u32) -> u32 / alloc, state, sync, diverge :=
-  | ns st tab m ie kd a b c stk when ie < vec.len st -> match kd & 15 with
+let try_other : slice u32 -> ref (vec (vec prow)) -> ref (vec (vec (atomic u64))) -> u32 -> u32 -> u32 -> u32 -> u32 -> mut (vec u32) -> u32 / alloc, state, sync, diverge :=
+  | ns st tab ie kd a b c stk -> match kd & 15 with
     | 0 -> match a < sup_bits with
-      | true -> (atomic.store (ref st[ie].w) (kd | (u32 1 << ((9 + a) & 31)) | f_ready) release; 0)
-      | false -> (let hi := match a < sup_known with | true -> (u32 1 << ((a - sup_bits) & 31)) | false -> hi_more; atomic.store (ref st[ie].hi) hi relaxed; atomic.store (ref st[ie].w) (kd | 0x80000000 | f_ready) release; 0)
-    | 1 when (kd = 1) ∧ (a = 0) -> (atomic.store (ref st[ie].w) (kd | f_ready) release; 0)
-    | 2 when (kd = 2) ∧ (b = nl0) ∧ (c = nl1) -> (atomic.store (ref st[ie].w) (kd | f_ready) release; 0)
-    | 6 -> try_let ns st tab m ie kd a b c stk
-    | 7 -> try_unary ns st tab m ie kd a b c true stk
-    | 8 -> (atomic.store (ref st[ie].w) (kd | f_ready) release; 0)
-    | 9 -> (atomic.store (ref st[ie].w) (kd | f_ready) release; 0)
-    | 10 -> (atomic.store (ref st[ie].w) (kd | f_ready) release; 0)
-    | 11 -> try_unary ns st tab m ie kd a b a false stk
+      | true -> (st_stw st ie (kd | (u32 1 << ((9 + a) & 31)) | f_ready); 0)
+      | false -> (let hi := match a < sup_known with | true -> (u32 1 << ((a - sup_bits) & 31)) | false -> hi_more; st_sthi st ie hi; st_stw st ie (kd | 0x80000000 | f_ready); 0)
+    | 1 when (kd = 1) ∧ (a = 0) -> (st_stw st ie (kd | f_ready); 0)
+    | 2 when (kd = 2) ∧ (b = nl0) ∧ (c = nl1) -> (st_stw st ie (kd | f_ready); 0)
+    | 6 -> try_let ns st tab ie kd a b c stk
+    | 7 -> try_unary ns st tab ie kd a b c true stk
+    | 8 -> (st_stw st ie (kd | f_ready); 0)
+    | 9 -> (st_stw st ie (kd | f_ready); 0)
+    | 10 -> (st_stw st ie (kd | f_ready); 0)
+    | 11 -> try_unary ns st tab ie kd a b a false stk
     | _ -> 2
-  | _ _ _ _ _ _ _ _ _ _ -> 2
 
-let try_ie : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u64 -> u32 -> mut (vec u32) -> u32 / alloc, state, sync, diverge :=
-  | ns st tab m ie stk -> (
+let try_ie : slice u32 -> ref (vec (vec prow)) -> ref (vec (vec (atomic u64))) -> u32 -> mut (vec u32) -> u32 / alloc, state, sync, diverge :=
+  | ns st tab ie stk -> (
     let i0 := ie * 6;
     match true with
-      | _ when (ie < vec.len st) ∧ (i0 < 0xfffffffa) ∧ (i0 + 5 < slice.len ns) -> match atomic.load (ref st[ie].w) relaxed with
+      | _ when (i0 < 0xfffffffa) ∧ (i0 + 5 < slice.len ns) -> match st_ldw_rlx st ie with
         | 0 -> (
           let kd := ns[i0];
           match kd & f_ready with
-            | 0 -> (let a := ns[i0 + 1]; let b := ns[i0 + 2]; match (kd - t_app) ≤ (t_pi - t_app) with | true -> try_app ns st tab m ie kd a b stk | false -> try_other ns st tab m ie kd a b ns[i0 + 3] stk)
+            | 0 -> (let a := ns[i0 + 1]; let b := ns[i0 + 2]; match (kd - t_app) ≤ (t_pi - t_app) with | true -> try_app ns st tab ie kd a b stk | false -> try_other ns st tab ie kd a b ns[i0 + 3] stk)
             | _ -> 0
         )
         | _ -> 0
       | _ -> 2
   )
 
-let help_loop : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u64 -> mut (vec u32) -> mut (vec u32) -> () / alloc, state, sync, diverge :=
-  | ns st tab m stk def -> match vec.pop stk with
+let help_loop : slice u32 -> ref (vec (vec prow)) -> ref (vec (vec (atomic u64))) -> mut (vec u32) -> mut (vec u32) -> () / alloc, state, sync, diverge :=
+  | ns st tab stk def -> match vec.pop stk with
     | none -> ()
-    | some c -> match try_ie ns st tab m c stk with
-      | 2 -> ((match c < vec.len st with | true -> atomic.store (ref st[c].w) 1 relaxed | false -> ()); push32 def (c * 3); drain_stk st stk def)
-      | _ -> help_loop ns st tab m stk def
+    | some c -> match try_ie ns st tab c stk with
+      | 2 -> (st_stw_rlx st c 1; push32 def (c * 3); drain_stk st stk def)
+      | _ -> help_loop ns st tab stk def
 
-let proc_chunk : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u64 -> u32 -> u32 -> mut (vec u32) -> mut (vec u32) -> () / alloc, state, sync, diverge :=
-  | ns st tab m ie hi stk def -> match ie < hi with
+let proc_chunk : slice u32 -> ref (vec (vec prow)) -> ref (vec (vec (atomic u64))) -> u32 -> u32 -> mut (vec u32) -> mut (vec u32) -> () / alloc, state, sync, diverge :=
+  | ns st tab ie hi stk def -> match ie < hi with
     | false -> ()
     | true -> (
-      (match try_ie ns st tab m ie stk with | 0 -> () | 1 -> help_loop ns st tab m stk def | _ -> ((match ie < vec.len st with | true -> atomic.store (ref st[ie].w) 1 relaxed | false -> ()); push32 def (ie * 3)));
-      proc_chunk ns st tab m (ie + 1) hi stk def
+      (match try_ie ns st tab ie stk with | 0 -> () | 1 -> help_loop ns st tab stk def | _ -> (st_stw_rlx st ie 1; push32 def (ie * 3)));
+      proc_chunk ns st tab (ie + 1) hi stk def
     )
 
-let w_loop : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u64 -> ref (atomic u32) -> u32 -> u32 -> mut (vec u32) -> mut (vec u32) -> () / alloc, state, sync, diverge :=
-  | ns st tab m cur n csz stk def -> (
+let w_loop : slice u32 -> ref (vec (vec prow)) -> ref (vec (vec (atomic u64))) -> ref (atomic u32) -> u32 -> u32 -> mut (vec u32) -> mut (vec u32) -> () / alloc, state, sync, diverge :=
+  | ns st tab cur n csz stk def -> (
     let lo := atomic.fetch_add cur 1 relaxed * csz;
     match lo < n with
       | false -> ()
-      | true -> (let hi := match (n - lo) < csz with | true -> n | false -> lo + csz; proc_chunk ns st tab m lo hi stk def; w_loop ns st tab m cur n csz stk def)
+      | true -> (let hi := match (n - lo) < csz with | true -> n | false -> lo + csz; proc_chunk ns st tab lo hi stk def; w_loop ns st tab cur n csz stk def)
   )
 
-let worker : slice u32 -> ref (vec prow) -> ref (vec (atomic u64)) -> u64 -> ref (atomic u32) -> u32 -> u32 -> vec u32 / alloc, state, sync, diverge :=
-  | ns st tab m cur n csz -> (let stk : vec u32 := mut (vec.empty ()); let def : vec u32 := mut (vec.empty ()); w_loop ns st tab m cur n csz stk def; mem.replace def (vec.empty ()))
+let worker : slice u32 -> ref (vec (vec prow)) -> ref (vec (vec (atomic u64))) -> ref (atomic u32) -> u32 -> u32 -> vec u32 / alloc, state, sync, diverge :=
+  | ns st tab cur n csz -> (let stk : vec u32 := mut (vec.empty ()); let def : vec u32 := mut (vec.empty ()); w_loop ns st tab cur n csz stk def; mem.replace def (vec.empty ()))
 
-let wb_state : mut (slice u32) -> ref (vec prow) -> u32 -> u32 -> () / state, sync, diverge :=
-  | ns st ie n when (ie < n) ∧ (ie < vec.len st) -> (
-    let i0 := ie * 6;
+let wb_slab_fast : mut (slice u32) -> ref (vec prow) -> u32 -> u32 -> u32 -> () / state, sync, diverge :=
+  | ns sl base o n when (o < n) ∧ (o < vec.len sl) -> (
+    let i0 := (base + o) * 6;
     (match true with
       | _ when (i0 < 0xfffffffa) ∧ (i0 + 5 < slice.len ns) -> (
-        let w := atomic.load (ref st[ie].w) relaxed;
+        let w := atomic.load (ref sl[o].w) relaxed;
+        match w & f_ready with
+          | 0 -> ()
+          | _ -> (
+            ns[i0] := w;
+            (match w & f_copy with | 0 -> () | _ -> (ns[i0 + 5] := atomic.load (ref sl[o].rep) relaxed;));
+            (match w < 0x80000000 with | true -> () | false -> (ns[i0 + 4] := atomic.load (ref sl[o].hi) relaxed;))
+          )
+      )
+      | _ -> ());
+    wb_slab_fast ns sl base (o + 1) n
+  )
+  | _ _ _ _ _ -> ()
+
+let wb_slab_full : mut (slice u32) -> ref (vec prow) -> u32 -> u32 -> u32 -> () / state, sync, diverge :=
+  | ns sl base o n when (o < n) ∧ (o < vec.len sl) -> (
+    let i0 := (base + o) * 6;
+    (match true with
+      | _ when (i0 < 0xfffffffa) ∧ (i0 + 5 < slice.len ns) -> (
+        let w := atomic.load (ref sl[o].w) relaxed;
         (match w & f_ready with
           | 0 -> ()
           | _ -> (
             ns[i0] := w;
-            (match w < 0x80000000 with | true -> () | false -> (ns[i0 + 4] := atomic.load (ref st[ie].hi) relaxed;));
-            (match decide_bool ((w & 15) = t_app) with | true -> (ns[i0 + 3] := atomic.load (ref st[ie].c) relaxed;) | false -> ())
+            (match w < 0x80000000 with | true -> () | false -> (ns[i0 + 4] := atomic.load (ref sl[o].hi) relaxed;));
+            (match decide_bool ((w & 15) = t_app) with | true -> (ns[i0 + 3] := atomic.load (ref sl[o].c) relaxed;) | false -> ())
           ));
-        ns[i0 + 5] := atomic.load (ref st[ie].rep) relaxed;
+        ns[i0 + 5] := atomic.load (ref sl[o].rep) relaxed;
       )
       | _ -> ());
-    wb_state ns st (ie + 1) n
+    wb_slab_full ns sl base (o + 1) n
+  )
+  | _ _ _ _ _ -> ()
+
+let wb_slabs : mut (slice u32) -> ref (vec (vec prow)) -> u32 -> bool -> () / state, sync, diverge :=
+  | ns st s full when s < vec.len st -> (
+    let n := vec.len st[s];
+    (match full with | false -> wb_slab_fast ns st[s] (s << slab_sh) 0 n | true -> wb_slab_full ns st[s] (s << slab_sh) 0 n);
+    wb_slabs ns st (s + 1) full
   )
   | _ _ _ _ -> ()
 
-let wb_vec : mut (vec u32) -> ref (vec prow) -> u32 -> () / state, sync, diverge := | ns st n -> wb_state ns[0..vec.len ns] st 0 n
+let wb_vec : mut (vec u32) -> ref (vec (vec prow)) -> bool -> () / state, sync, diverge := | ns st full -> wb_slabs ns[0..vec.len ns] st 0 full
 
-let tab_back_fill : mut (vec u64) -> ref (vec (atomic u64)) -> u32 -> u32 -> () / alloc, state, sync, diverge, fail escape :=
+let tab_back_shard : mut (vec u64) -> ref (vec (atomic u64)) -> u32 -> u32 -> () / alloc, state, sync, diverge, fail escape :=
   | dst src i n when (i < n) ∧ (i < vec.len src) -> (
-    match vec.push (atomic.load (ref src[i]) relaxed) dst with
-      | ok _ -> tab_back_fill dst src (i + 1) n
-      | err _ -> fail no_memory
+    match vec.push (atomic.load (ref src[i]) relaxed) dst with | ok _ -> tab_back_shard dst src (i + 1) n | err _ -> fail no_memory
   )
   | _ _ _ _ -> ()
+
+let tab_back_all : mut (vec u64) -> ref (vec (vec (atomic u64))) -> u32 -> () / alloc, state, sync, diverge, fail escape :=
+  | dst tab s when s < vec.len tab -> (tab_back_shard dst tab[s] 0 (vec.len tab[s]); tab_back_all dst tab (s + 1))
+  | _ _ _ -> ()
 
 let push_v : vec u32 -> mut (vec (vec u32)) -> () / alloc, state := | x outs -> match vec.push x outs with | ok _ -> () | err _ -> ()
 
 let sum_v : ref (vec (vec u32)) -> u32 -> u64 -> u64 / diverge :=
   | outs i acc -> match i < vec.len outs with | false -> acc | true -> sum_v outs (i + 1) (acc + u64 (vec.len outs[i]))
 
+let push_slab : vec prow -> mut (vec (vec prow)) -> () / alloc, state, fail escape :=
+  | s dst -> match vec.push s dst with | ok _ -> () | err _ -> fail no_memory
+
+let push_shard : vec (atomic u64) -> mut (vec (vec (atomic u64))) -> () / alloc, state, fail escape :=
+  | s dst -> match vec.push s dst with | ok _ -> () | err _ -> fail no_memory
+
+let merge_slabs_one : mut (vec (vec prow)) -> mut (vec (vec prow)) -> () / alloc, state, fail escape :=
+  | src dst -> match vec.pop src with
+    | none -> ()
+    | some s -> push_slab s dst
+
+let merge_slabs_8 :
+  mut (vec (vec prow)) -> mut (vec (vec prow)) -> mut (vec (vec prow)) -> mut (vec (vec prow)) ->
+  mut (vec (vec prow)) -> mut (vec (vec prow)) -> mut (vec (vec prow)) -> mut (vec (vec prow)) ->
+  mut (vec (vec prow)) -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | s0 s1 s2 s3 s4 s5 s6 s7 dst r nslabs -> match (r * 8) < nslabs with
+    | false -> ()
+    | true -> (
+      merge_slabs_one s0 dst; merge_slabs_one s1 dst; merge_slabs_one s2 dst; merge_slabs_one s3 dst;
+      merge_slabs_one s4 dst; merge_slabs_one s5 dst; merge_slabs_one s6 dst; merge_slabs_one s7 dst;
+      merge_slabs_8 s0 s1 s2 s3 s4 s5 s6 s7 dst (r + 1) nslabs
+    )
+
 let {pub} par_finish_nodes : mut (vec u32) -> mut (vec u64) -> u32 -> u32 -> u32 -> (vec (vec u32), u64) / alloc, async, state, sync, diverge, fail escape :=
   | ns ctab nn tab_n0 th -> (
-    let st : vec prow := mut (vec.empty ());
-    (match reserve nn st with | ok _ -> () | err _ -> fail no_memory);
-    fill_rows st nn;
-    let tn := match tab_n0 with | 0 -> u32 1024 | n -> n;
-    let tab : vec (atomic u64) := mut (vec.empty ());
-    (match reserve tn tab with | ok _ -> () | err _ -> fail no_memory);
-    fill_tab tab tn;
-    let m := u64 (tn - 1); let cur := atomic.new (u32 0);
+    let tn := match tab_n0 < 1024 with | true -> u32 1024 | false -> tab_n0;
+    let ssz := tn >> 3;
     let nt := match 8 < th with | true -> u32 8 | false -> match th < 2 with | true -> u32 2 | false -> th;
+    let tab : vec (vec (atomic u64)) := mut (vec.empty ());
+    let nslabs := (nn + slab_mk) >> slab_sh;
+    let st : vec (vec prow) := mut (vec.empty ());
+    (match reserve nslabs st with | ok _ -> () | err _ -> fail no_memory);
+    (
+      let ((s0, t0, ok0), (s1, t1, ok1), (s2, t2, ok2), (s3, t3, ok3), (s4, t4, ok4), (s5, t5, ok5), (s6, t6, ok6), (s7, t7, ok7)) := with scope nt
+        let i0 := spawn (future (init_worker 0 nn ssz))
+        let i1 := spawn (future (init_worker 1 nn ssz))
+        let i2 := spawn (future (init_worker 2 nn ssz))
+        let i3 := spawn (future (init_worker 3 nn ssz))
+        let i4 := spawn (future (init_worker 4 nn ssz))
+        let i5 := spawn (future (init_worker 5 nn ssz))
+        let i6 := spawn (future (init_worker 6 nn ssz))
+        let i7 := spawn (future (init_worker 7 nn ssz))
+        (i0.await, i1.await, i2.await, i3.await, i4.await, i5.await, i6.await, i7.await);
+      (match ok0 ∧ ok1 ∧ ok2 ∧ ok3 ∧ ok4 ∧ ok5 ∧ ok6 ∧ ok7 with | true -> () | false -> fail no_memory);
+      push_shard t0 tab; push_shard t1 tab; push_shard t2 tab; push_shard t3 tab;
+      push_shard t4 tab; push_shard t5 tab; push_shard t6 tab; push_shard t7 tab;
+      let m0 := mut s0; let m1 := mut s1; let m2 := mut s2; let m3 := mut s3;
+      let m4 := mut s4; let m5 := mut s5; let m6 := mut s6; let m7 := mut s7;
+      merge_slabs_8 m0 m1 m2 m3 m4 m5 m6 m7 st 0 nslabs
+    );
+    let cur := atomic.new (u32 0);
     let csz := match nn < 262144 with | true -> (let s := div (nn + nt - 1) nt; match s with | 0 -> u32 1 | _ -> s) | false -> u32 32768;
     let outs : vec (vec u32) := mut (vec.empty ());
     (
       let nro := vec.view (ref ns); let sro := ref st; let tro := ref tab; let cro := ref cur;
       with scope nt
-        let w0 := spawn (future (worker nro sro tro m cro nn csz))
-        let w1 := spawn (future (worker nro sro tro m cro nn csz))
-        let w2 := spawn (future (worker nro sro tro m cro nn csz))
-        let w3 := spawn (future (worker nro sro tro m cro nn csz))
-        let w4 := spawn (future (worker nro sro tro m cro nn csz))
-        let w5 := spawn (future (worker nro sro tro m cro nn csz))
-        let w6 := spawn (future (worker nro sro tro m cro nn csz))
-        let w7 := spawn (future (worker nro sro tro m cro nn csz))
+        let w0 := spawn (future (worker nro sro tro cro nn csz))
+        let w1 := spawn (future (worker nro sro tro cro nn csz))
+        let w2 := spawn (future (worker nro sro tro cro nn csz))
+        let w3 := spawn (future (worker nro sro tro cro nn csz))
+        let w4 := spawn (future (worker nro sro tro cro nn csz))
+        let w5 := spawn (future (worker nro sro tro cro nn csz))
+        let w6 := spawn (future (worker nro sro tro cro nn csz))
+        let w7 := spawn (future (worker nro sro tro cro nn csz))
         push_v w0.await outs
         push_v w1.await outs
         push_v w2.await outs
@@ -598,8 +746,8 @@ let {pub} par_finish_nodes : mut (vec u32) -> mut (vec u64) -> u32 -> u32 -> u32
         push_v w6.await outs
         push_v w7.await outs
     );
-    wb_vec ns (ref st) nn;
     let ndef := sum_v (ref outs) 0 0;
-    (match ndef with | 0 -> () | _ -> (vec.truncate 0 ctab; (match reserve tn ctab with | ok _ -> () | err _ -> fail no_memory); tab_back_fill ctab (ref tab) 0 tn));
+    wb_vec ns (ref st) (0 < ndef);
+    (match ndef with | 0 -> () | _ -> (vec.truncate 0 ctab; (match reserve tn ctab with | ok _ -> () | err _ -> fail no_memory); tab_back_all ctab (ref tab) 0));
     (mem.replace outs (vec.empty ()), ndef)
   )
