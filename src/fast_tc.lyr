@@ -1379,19 +1379,19 @@ let {pub} fk_type_twice : mut ram -> u64 -> u32 -> u32 -> u64 -> u32 -> u32 / al
 let fast_tc1_spine_count_s : ref (slice (vec u32)) -> u32 -> u32 -> (u32, u32) / diverge :=
   | slabs n fn -> (
     let i := fn << 1;
-    let s := u32 ((u64 (i >> 19) * 0xaaaaaaab) >> 33);
-    let o := i - s * 1572864;
+    let s := i >> 21;
+    let o := i & 0x1fffff;
     match s < slice.len slabs with
       | false -> (n, fn)
       | true -> (
         let ns := vec.view (ref slabs[s]);
-        match true with
-          | _ when (o < 0xffffffff) ∧ (o + 1 < slice.len ns) -> (
+        match o + 1 < slice.len ns with
+          | true -> (
             match decide_bool ((ns[o] & 15) = t_app) with
               | false -> (n, fn)
               | true -> fast_tc1_spine_count_s slabs (n + 1) ns[o + 1]
           )
-          | _ -> (n, fn)
+          | false -> (n, fn)
       )
   )
 
@@ -1407,15 +1407,15 @@ let fast_tc1_spine_all_s : ref (slice (vec u32)) -> mut (slice u32) -> u32 -> u3
     | 0 -> ()
     | _ -> (
       let i := r << 1;
-      let s := u32 ((u64 (i >> 19) * 0xaaaaaaab) >> 33);
-      let o := i - s * 1572864;
+      let s := i >> 21;
+      let o := i & 0x1fffff;
       let (a, b) := match s < slice.len slabs with
         | false -> (u32 0, u32 0)
         | true -> (
           let ns := vec.view (ref slabs[s]);
-          match true with
-            | _ when (o < 0xfffffffe) ∧ (o + 2 < slice.len ns) -> (ns[o + 1], ns[o + 2])
-            | _ -> (u32 0, u32 0)
+          match o + 2 < slice.len ns with
+            | true -> (ns[o + 1], ns[o + 2])
+            | false -> (u32 0, u32 0)
         );
       let idx := rem - 1;
       (match true with | _ when idx < slice.len fr -> (fr[idx] := b;) | _ -> ());

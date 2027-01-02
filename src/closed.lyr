@@ -1728,8 +1728,7 @@ let cm_env_step : mut (slice u64) -> u32 -> u32 -> u32 / state, diverge :=
 
 let cm_node_w : ref (slice (vec u32)) -> u32 -> u32 :=
   | slabs bi -> (
-    let s := u32 ((u64 (bi >> 19) * 0xaaaaaaab) >> 33);
-    let o := bi - s * 1572864;
+    let s := bi >> 21; let o := bi & 0x1fffff;
     match s < slice.len slabs with
       | false -> 0
       | true -> (let sl := vec.view (ref slabs[s]); match o < slice.len sl with | true -> sl[o] | false -> 0)
@@ -1737,22 +1736,20 @@ let cm_node_w : ref (slice (vec u32)) -> u32 -> u32 :=
 
 let cm_node_wa : ref (slice (vec u32)) -> u32 -> (u32, u32) :=
   | slabs bi -> (
-    let s := u32 ((u64 (bi >> 19) * 0xaaaaaaab) >> 33);
-    let o := bi - s * 1572864;
+    let s := bi >> 21; let o := bi & 0x1fffff;
     match s < slice.len slabs with
       | false -> (0, 0)
-      | true -> (let sl := vec.view (ref slabs[s]); match (o < 0xffffffff) ∧ (o + 1 < slice.len sl) with | true -> (sl[o], sl[o + 1]) | false -> (0, 0))
+      | true -> (let sl := vec.view (ref slabs[s]); match o + 1 < slice.len sl with | true -> (sl[o], sl[o + 1]) | false -> (0, 0))
   )
 
 let cm_node_wabc : ref (slice (vec u32)) -> u32 -> (bool, u32, u32, u32, u32) :=
   | slabs ni -> (
-    let s := u32 ((u64 (ni >> 19) * 0xaaaaaaab) >> 33);
-    let o := ni - s * 1572864;
+    let s := ni >> 21; let o := ni & 0x1fffff;
     match s < slice.len slabs with
       | false -> (false, 0, 0, 0, 0)
       | true -> (
         let sl := vec.view (ref slabs[s]);
-        match (o < 0xfffffffd) ∧ (o + 3 < slice.len sl) with
+        match o + 3 < slice.len sl with
           | true -> (true, sl[o], sl[o + 1], sl[o + 2], sl[o + 3])
           | false -> (false, 0, 0, 0, 0)
       )

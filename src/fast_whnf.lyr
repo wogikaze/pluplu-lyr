@@ -1325,19 +1325,19 @@ let apply_binders_s : ref (slice (vec u32)) -> u32 -> u32 -> u32 -> (u32, u32) /
     | false -> (row, k)
     | true -> (
       let i := row << 1;
-      let s := u32 ((u64 (i >> 19) * 0xaaaaaaab) >> 33);
-      let o := i - s * 1572864;
+      let s := i >> 21;
+      let o := i & 0x1fffff;
       match s < slice.len slabs with
         | false -> (row, k)
         | true -> (
           let ns := vec.view (ref slabs[s]);
-          match true with
-            | _ when (o < 0xfffffffe) ∧ (o + 2 < slice.len ns) -> (
+          match o + 2 < slice.len ns with
+            | true -> (
               match decide_bool ((ns[o] & 15) = t_lam) with
                 | true -> apply_binders_s slabs ns[o + 2] (k + 1) n
                 | false -> (row, k)
             )
-            | _ -> (row, k)
+            | false -> (row, k)
         )
     )
 

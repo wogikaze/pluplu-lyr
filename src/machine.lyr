@@ -586,11 +586,12 @@ let {pub} ram_new : () -> ram / alloc, state, diverge, fail escape :=
     m
   )
 
-let {pub} node_slab_sh : u32 := 18
-let {pub} node_slab_sz : u32 := 262144
-let {pub} node_slab_mk : u32 := 262143
-let {pub} node_slab_u32 : u32 := 1572864
-let {pub} node_slab_idx : u32 -> u32 := | i -> u32 ((u64 (i >> 19) * 0xaaaaaaab) >> 33)
+// Power-of-2 node slabs: 2^21 = 2097152 u32s = 8 MiB per slab (exact 4 x 2 MiB huge pages).
+// Each non-last slab keeps 5 ghost u32s at [2097152..2097157) mirroring slabs[s+1][0..5],
+// so any 6-u32 node read at i = row<<1 stays inside slabs[i >> 21] at o = i & 0x1fffff.
+let {pub} node_slab_u32_sh : u32 := 21
+let {pub} node_slab_u32 : u32 := 2097152
+let {pub} node_slab_u32_mk : u32 := 2097151
 
 let nodes_slab_fill : mut (vec u32) -> u32 -> () / alloc, state, diverge, fail escape :=
   | xs want -> match vec.len xs < want with
@@ -606,14 +607,14 @@ let {pub} nodes_grow_to : mut (vec (vec u32)) -> u32 -> () / alloc, state, diver
   | slabs want -> match want with
     | 0 -> ()
     | _ -> (
-      let last := node_slab_idx (want - 1);
-      let rem := want - last * node_slab_u32;
+      let last := (want - 1) >> 21;
+      let rem := want - (last << 21);
       let n := vec.len slabs;
       match n ≤ last with
         | true -> (
-          (match 0 < n with | true -> (let p := n - 1; match p < vec.len slabs with | true -> nodes_slab_fill slabs[p] node_slab_u32 | false -> ()) | false -> ());
+          (match 0 < n with | true -> (let p := n - 1; match p < vec.len slabs with | true -> nodes_slab_fill slabs[p] 2097157 | false -> ()) | false -> ());
           let ns : vec u32 := mut (vec.empty ());
-          let sz := match n < last with | true -> node_slab_u32 | false -> rem;
+          let sz := match n < last with | true -> u32 2097157 | false -> rem;
           (match reserve sz ns with | ok _ -> () | err _ -> fail no_memory);
           nodes_slab_fill ns sz;
           (match vec.push ns slabs with | ok _ -> () | err _ -> fail no_memory);
@@ -622,65 +623,111 @@ let {pub} nodes_grow_to : mut (vec (vec u32)) -> u32 -> () / alloc, state, diver
         | false -> match last < vec.len slabs with | true -> nodes_slab_fill slabs[last] rem | false -> ()
     )
 
+let nodes_set_in : mut (vec u32) -> u32 -> u32 -> () / state :=
+  | sl o v when o < vec.len sl -> (sl[o] := v;)
+  | _ _ _ -> ()
+
+let {pub} nodes_write_u32 : mut (vec (vec u32)) -> u32 -> u32 -> () / state :=
+  | slabs i v -> (
+    let s := i >> 21; let o := i & 0x1fffff;
+    (match s < vec.len slabs with | true -> nodes_set_in slabs[s] o v | false -> ());
+    match (0 < s) ∧ (o < 5) ∧ (s - 1 < vec.len slabs) with
+      | true -> nodes_set_in slabs[s - 1] (2097152 + o) v
+      | false -> ()
+  )
+
+let sync_ghost_k : mut (vec (vec u32)) -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | slabs s k when (k < 5) ∧ (s < 0xffffffff) ∧ (s + 1 < vec.len slabs) -> (
+    let (ok_, v) := (
+      let nx := ref slabs[s + 1];
+      match k < vec.len nx with | true -> (true, nx[k]) | false -> (false, u32 0)
+    );
+    match ok_ with
+      | false -> ()
+      | true -> (
+        let gi := 2097152 + k;
+        (match vec.len slabs[s] ≤ gi with | true -> nodes_slab_fill slabs[s] (gi + 1) | false -> ());
+        nodes_set_in slabs[s] gi v;
+        sync_ghost_k slabs s (k + 1)
+      )
+  )
+  | _ _ _ -> ()
+
+let sync_ghosts_loop : mut (vec (vec u32)) -> u32 -> () / alloc, state, diverge, fail escape :=
+  | slabs s when (s < 0xffffffff) ∧ (s + 1 < vec.len slabs) -> (
+    sync_ghost_k slabs s 0;
+    sync_ghosts_loop slabs (s + 1)
+  )
+  | _ _ -> ()
+
+let {pub} nodes_sync_ghosts : mut (vec (vec u32)) -> () / alloc, state, diverge, fail escape :=
+  | slabs -> sync_ghosts_loop slabs 0
+
 let {pub} slice_node_wa : ref (slice (vec u32)) -> u32 -> (u32, u32) :=
   | slabs i -> (
-    let s := node_slab_idx i; let o := i - s * 1572864;
+    let s := i >> 21; let o := i & 0x1fffff;
     match s < slice.len slabs with
-      | true -> (let sl := vec.view (ref slabs[s]); match (o < 0xffffffff) ∧ (o + 1 < slice.len sl) with | true -> (sl[o], sl[o + 1]) | false -> (0, 0))
+      | true -> (let sl := vec.view (ref slabs[s]); match o + 1 < slice.len sl with | true -> (sl[o], sl[o + 1]) | false -> (0, 0))
       | false -> (0, 0)
   )
 
 let {pub} slice_node_wab : ref (slice (vec u32)) -> u32 -> (u32, u32, u32) :=
   | slabs i -> (
-    let s := node_slab_idx i; let o := i - s * 1572864;
+    let s := i >> 21; let o := i & 0x1fffff;
     match s < slice.len slabs with
-      | true -> (let sl := vec.view (ref slabs[s]); match (o < 0xfffffffe) ∧ (o + 2 < slice.len sl) with | true -> (sl[o], sl[o + 1], sl[o + 2]) | false -> (0, 0, 0))
+      | true -> (let sl := vec.view (ref slabs[s]); match o + 2 < slice.len sl with | true -> (sl[o], sl[o + 1], sl[o + 2]) | false -> (0, 0, 0))
       | false -> (0, 0, 0)
   )
 
 let {pub} ro_node_at : ref ram -> u32 -> u32 :=
   | m i -> (
-    let s := node_slab_idx i; let o := i - s * 1572864;
+    let s := i >> 21; let o := i & 0x1fffff;
     let slabs := match m.shared with | true -> vec.view (ref (arc.view (ref m.ro)).nodes) | false -> vec.view (ref m.nodes);
     match s < slice.len slabs with | true -> (let sl := vec.view (ref slabs[s]); match o < slice.len sl with | true -> sl[o] | false -> 0) | false -> 0
   )
 
 let {pub} ro_node_wa : ref ram -> u32 -> (u32, u32) :=
   | m i -> (
+    let s := i >> 21; let o := i & 0x1fffff;
     let slabs := match m.shared with | true -> vec.view (ref (arc.view (ref m.ro)).nodes) | false -> vec.view (ref m.nodes);
-    slice_node_wa (ref slabs) i
+    match s < slice.len slabs with
+      | true -> (let sl := vec.view (ref slabs[s]); match o + 1 < slice.len sl with | true -> (sl[o], sl[o + 1]) | false -> (0, 0))
+      | false -> (0, 0)
   )
 
 let {pub} ro_node_wab : ref ram -> u32 -> (u32, u32, u32) :=
   | m i -> (
+    let s := i >> 21; let o := i & 0x1fffff;
     let slabs := match m.shared with | true -> vec.view (ref (arc.view (ref m.ro)).nodes) | false -> vec.view (ref m.nodes);
-    slice_node_wab (ref slabs) i
+    match s < slice.len slabs with
+      | true -> (let sl := vec.view (ref slabs[s]); match o + 2 < slice.len sl with | true -> (sl[o], sl[o + 1], sl[o + 2]) | false -> (0, 0, 0))
+      | false -> (0, 0, 0)
   )
 
 let {pub} ro_node_wabc : ref ram -> u32 -> (u32, u32, u32, u32) :=
   | m i -> (
-    let s := node_slab_idx i; let o := i - s * 1572864;
+    let s := i >> 21; let o := i & 0x1fffff;
     let slabs := match m.shared with | true -> vec.view (ref (arc.view (ref m.ro)).nodes) | false -> vec.view (ref m.nodes);
     match s < slice.len slabs with
-      | true -> (let sl := vec.view (ref slabs[s]); match (o < 0xfffffffd) ∧ (o + 3 < slice.len sl) with | true -> (sl[o], sl[o + 1], sl[o + 2], sl[o + 3]) | false -> (0, 0, 0, 0))
+      | true -> (let sl := vec.view (ref slabs[s]); match o + 3 < slice.len sl with | true -> (sl[o], sl[o + 1], sl[o + 2], sl[o + 3]) | false -> (0, 0, 0, 0))
       | false -> (0, 0, 0, 0)
   )
 
 let {pub} ro_node_wb : ref ram -> u32 -> (u32, u32) :=
   | m i -> (
-    let s := node_slab_idx i; let o := i - s * 1572864;
+    let s := i >> 21; let o := i & 0x1fffff;
     let slabs := match m.shared with | true -> vec.view (ref (arc.view (ref m.ro)).nodes) | false -> vec.view (ref m.nodes);
     match s < slice.len slabs with
-      | true -> (let sl := vec.view (ref slabs[s]); match (o < 0xfffffffe) ∧ (o + 2 < slice.len sl) with | true -> (sl[o], sl[o + 2]) | false -> (0, 0))
+      | true -> (let sl := vec.view (ref slabs[s]); match o + 2 < slice.len sl with | true -> (sl[o], sl[o + 2]) | false -> (0, 0))
       | false -> (0, 0)
   )
 
 let {pub} ro_node_wa_rep : ref ram -> u32 -> (u32, u32, u32) :=
   | m i -> (
-    let s := node_slab_idx i; let o := i - s * 1572864;
+    let s := i >> 21; let o := i & 0x1fffff;
     let slabs := match m.shared with | true -> vec.view (ref (arc.view (ref m.ro)).nodes) | false -> vec.view (ref m.nodes);
     match s < slice.len slabs with
-      | true -> (let sl := vec.view (ref slabs[s]); match (o < 0xfffffffa) ∧ (o + 5 < slice.len sl) with | true -> (sl[o], sl[o + 1], sl[o + 5]) | false -> (0, 0, 0))
+      | true -> (let sl := vec.view (ref slabs[s]); match o + 5 < slice.len sl with | true -> (sl[o], sl[o + 1], sl[o + 5]) | false -> (0, 0, 0))
       | false -> (0, 0, 0)
   )
 
@@ -780,6 +827,7 @@ let {pub} ro_clone : ref (arc ro_store) -> arc ro_store / state, fail escape :=
 // and switch m into CoW overlay mode.
 let {pub} ram_freeze : mut ram -> arc ro_store / alloc, state, diverge, fail escape :=
   | m -> (
+    nodes_sync_ghosts m.nodes;
     let nlen := vec.len m.w;
     let old_w := mem.replace m.w (vec.empty ());
     let old_pt := mem.replace m.pt (vec.empty ());

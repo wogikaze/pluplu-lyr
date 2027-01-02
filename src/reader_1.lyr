@@ -67,7 +67,7 @@ let env.package.lay_store_h.(
 )
 let env.package.machine.(
   bug, ctz32, ctz64, decline, escape, file_copy_into, file_ld8, file_size, i32_of_u32, i64_of_u64, ld32, ld64,
-  ld64x2, ld8, ldb, lit, memchr, memcmp, memcpy, memset, name_idx_free, no_memory, node_slab_idx, node_slab_u32,
+  ld64x2, ld8, ldb, lit, memchr, memcmp, memcpy, memset, name_idx_free, no_memory, nodes_write_u32,
   parse_error, ram, st32, st64, st8, stack_alloc, stack_release, stack_top, stb, strlen, u32_of_i32, unknown,
 )
 let env.package.reader_2.(settle_row, worker_emit_single, worker_ind_rec)
@@ -434,30 +434,19 @@ let {pub} newest_u32 : u32 -> u32 -> u32 :=
 let {pub} newest : mut ram -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | _ a b -> newest_u32 a b
 
-// Direct native m.nodes helpers (slabbed vec (vec u32), 1572864 u32s per slab)
+// Direct native m.nodes helpers (power-of-2 slabs, 2^21 u32s/slab + 5 ghost u32s)
 let rn_get : ref (vec (vec u32)) -> u32 -> u32 -> u32 :=
   | slabs row off -> (
-    let base := row << 1;
-    let s := node_slab_idx base;
-    let o := base - s * node_slab_u32 + off;
+    let idx := (row << 1) + off;
+    let s := idx >> 21;
+    let o := idx & 0x1fffff;
     match s < vec.len slabs with
       | true -> (let sl := ref slabs[s]; match o < vec.len sl with | true -> sl[o] | false -> 0)
       | false -> 0
   )
 
-let rn_set_sl : mut (vec u32) -> u32 -> u32 -> () / state :=
-  | sl o v when o < vec.len sl -> (sl[o] := v;)
-  | _ _ _ -> ()
-
 let rn_set : mut (vec (vec u32)) -> u32 -> u32 -> u32 -> () / state :=
-  | slabs row off v -> (
-    let base := row << 1;
-    let s := node_slab_idx base;
-    let o := base - s * node_slab_u32 + off;
-    match s < vec.len slabs with
-      | true -> rn_set_sl slabs[s] o v
-      | false -> ()
-  )
+  | slabs row off v -> nodes_write_u32 slabs ((row << 1) + off) v
 
 let rn_class : ref (vec (vec u32)) -> u32 -> u32 -> u32 :=
   | nodes id w -> match w & 15 with
@@ -557,14 +546,14 @@ let same_row_reg :
   ref (vec (vec u32)) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> bool / diverge :=
   | nodes tag q ca cb cc inner px py pz -> (
     let i := q << 1;
-    let s := node_slab_idx i;
-    let o := i - s * node_slab_u32;
+    let s := i >> 21;
+    let o := i & 0x1fffff;
     match s < vec.len nodes with
       | false -> false
       | true -> (
         let sl := ref nodes[s];
-        match true with
-          | _ when (o < 0xfffffffd) ∧ (o + 3 < vec.len sl) -> (
+        match o + 3 < vec.len sl with
+          | true -> (
             let rw := sl[o];
             match decide_bool ((rw & 15) = tag) with
               | false -> false
@@ -609,7 +598,7 @@ let same_row_reg :
                   )
               )
           )
-          | _ -> false
+          | false -> false
       )
   )
 
@@ -1343,14 +1332,14 @@ let {pub} reader_init : mut ram -> () / alloc, state, diverge, fail escape :=
 let same_in_fast : ref (vec (vec u32)) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> bool / diverge :=
   | nodes tag q ca cb x y -> (
     let i := q << 1;
-    let s := node_slab_idx i;
-    let o := i - s * node_slab_u32;
+    let s := i >> 21;
+    let o := i & 0x1fffff;
     match s < vec.len nodes with
       | false -> false
       | true -> (
         let sl := ref nodes[s];
-        match true with
-          | _ when (o < 0xfffffffe) ∧ (o + 2 < vec.len sl) -> (
+        match o + 2 < vec.len sl with
+          | true -> (
             let rw := sl[o];
             match decide_bool ((rw & 15) = tag) with
               | false -> false
@@ -1380,7 +1369,7 @@ let same_in_fast : ref (vec (vec u32)) -> u32 -> u32 -> u32 -> u32 -> u32 -> u32
                   | _ -> false
               )
           )
-          | _ -> false
+          | false -> false
       )
   )
 
