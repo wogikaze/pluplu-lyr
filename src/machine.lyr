@@ -221,7 +221,7 @@ let {pub} ram := (
   fk_fr : vec u64,      // native FK::field_rows[1024]: 3 u64s/entry = [d, sname|(idx<<32), row|(arity<<32)|(lets<<48)]
   fk_fr_used : bool,    // native FK::field_rows_used
   fk_tmeta : array u32 8, // native Tier.{shift,mask,count,grow_at} for closed [0..4] and open [4..8]
-  copy_tab : vec u64,   // native reader CopyTable slots
+  copy_tab : vec u64,   // native reader CopyTable slots (read) / FK::rds (check)
   w_base : u64,         // 64 for main, 0x100000040 for shared workers
   lists_tab : vec u64,  // native reader g_lists ListTable slots
   params_tab : vec u64, // native reader g_params ListTable slots

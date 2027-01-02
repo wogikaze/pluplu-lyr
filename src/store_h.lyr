@@ -270,7 +270,7 @@ let {pub} row_at : mut ram -> u32 -> u32 :=
 
 // u32 row_number(u32 row)  (store.h:181)
 let {pub} row_number : mut ram -> u32 -> u32 :=
-  | _ row -> div row 3
+  | _ row -> u32 ((u64 row * 0xaaaaaaab) >> 33)
 
 let store_decl_at_slow : mut ram -> u64 -> u32 -> u32 / fail escape :=
   | m self name -> (

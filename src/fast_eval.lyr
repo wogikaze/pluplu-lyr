@@ -43,12 +43,15 @@ let env.package.fk_frame.(
   fkf_alloc, fkf_collect_to_ram, fkf_collect_to_ram_raw, fkf_copy_cells, fkf_get, fkf_need,
   fkf_push, fkf_push1, fkf_push2, fkf_push3, fkf_set, fkf_spread_val, fkf_bottom, fks_trunc,
 )
-let env.package.fk_map.(fkm_clear, fkm_open_clear)
+let env.package.fk_map.(
+  fk_find_wide, fk_put_wide_slot, fk_rds_get, fk_rds_reset, fkm_clear, fkm_open_clear,
+  leave_binder_arr, link_masks_arr,
+)
 let env.package.fk_intern.(
   fk_block_idx, fk_hash_1, fk_hash_2, fk_hash_key, fk_near_closed, fk_near_closed_1, fk_near_closed_2,
   fk_near_open, fk_near_open_1, fk_near_open_2, fk_nl_clear, fk_nl_get_id, fk_nl_get_n, fk_nl_put,
-  fk_nl_reserve, fk_nl_reset, fk_nl_set_n, fk_tab_clone_native, fk_tab_free_slot, fk_tab_get,
-  fk_tab_init_native, fk_tab_set, fk_tab_zero_native,
+  fk_nl_reserve, fk_nl_reset, fk_nl_set_n, fk_tab_clone_native,
+  fk_tab_free_slot, fk_tab_get, fk_tab_init_native, fk_tab_set, fk_tab_zero_native,
 )
 let env.package.fk_val.(
   val_copy_q_to_ram, val_copy_rest_to_ram, val_get_u32, val_get_u64, val_get_wa, val_has,
@@ -241,13 +244,13 @@ let {pub} hfin : mut ram -> u64 -> u32 :=
   )
 
 // for (u32 i = 1; i < RD_MASKS; i++) k += popcount(s.m[i] & ~RD_MORE);  (fast_eval.cpp:91)
-let fk_words_masks : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m s i k -> match i < fk_rd_masks with
+let fk_words_masks : mut ram -> u32 -> u32 -> u32 -> u32 / diverge :=
+  | m base i k -> match i < fk_rd_masks with
     | false -> k
     | true -> (
-      let x := ld64 m (s + fkrdslot_m + u64 i * 8);
+      let x := fk_rds_get (ref m) (base + 1 + i);
       let c := popcount64 (x & 0x7fffffffffffffff);
-      fk_words_masks m s (i + 1) (k + c)
+      fk_words_masks m base (i + 1) (k + c)
     )
 
 // case V_LAM: case V_PI: case V_PILAM: case V_RUN:  (fast_eval.cpp:86-95)
@@ -614,6 +617,24 @@ let fk_has_key : mut ram -> u32 -> vkey -> bool :=
     | true -> val_has m.fk_c (id << 1) x
     | false -> val_has m.fk_o ((id ^ open_) << 1) x
 
+let fk_intern_1_cold : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self pack_ol pack_hn w q0 -> (
+    let is_open := decide_bool ((pack_ol & 1) = 1);
+    let line := u32 ((pack_ol >> 1) & 0xffffffff);
+    let h := u32 (pack_hn >> 32);
+    let newest := u32 (pack_hn & 0xffffffff);
+    fk_intern_key_grow m self is_open line h (key_of w 1 q0 0 0 0) newest
+  )
+
+let fk_intern_2_cold : mut ram -> u64 -> u64 -> u64 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m self pack_ol pack_hn w q0 q1 -> (
+    let is_open := decide_bool ((pack_ol & 1) = 1);
+    let line := u32 ((pack_ol >> 1) & 0xffffffff);
+    let h := u32 (pack_hn >> 32);
+    let newest := u32 (pack_hn & 0xffffffff);
+    fk_intern_key_grow m self is_open line h (key_of w 2 q0 q1 0 0) newest
+  )
+
 let {pub} fk_intern_1 : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self w q0 newest -> (
     let h := fk_hash_1 w q0;
@@ -623,13 +644,13 @@ let {pub} fk_intern_1 : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, stat
         | true -> (
           let line := newest >> (line_shift & 31);
           match fk_near_closed_1 m line h w q0 with
-            | 0 -> fk_intern_key_grow m self false line h (key_of w 1 q0 0 0 0) newest
+            | 0 -> fk_intern_1_cold m self (u64 line << 1) ((u64 h << 32) | u64 newest) w q0
             | id -> id
         ))
       | false -> (
         let line := (newest ^ open_) >> (line_shift & 31);
         match fk_near_open_1 m line h w q0 with
-          | 0 -> fk_intern_key_grow m self true line h (key_of w 1 q0 0 0 0) newest
+          | 0 -> fk_intern_1_cold m self ((u64 line << 1) | 1) ((u64 h << 32) | u64 newest) w q0
           | id -> id
       )
   )
@@ -643,13 +664,13 @@ let {pub} fk_intern_2 : mut ram -> u64 -> u32 -> u64 -> u64 -> u32 -> u32 / allo
         | true -> (
           let line := newest >> (line_shift & 31);
           match fk_near_closed_2 m line h w q0 q1 with
-            | 0 -> fk_intern_key_grow m self false line h (key_of w 2 q0 q1 0 0) newest
+            | 0 -> fk_intern_2_cold m self (u64 line << 1) ((u64 h << 32) | u64 newest) w q0 q1
             | id -> id
         ))
       | false -> (
         let line := (newest ^ open_) >> (line_shift & 31);
         match fk_near_open_2 m line h w q0 q1 with
-          | 0 -> fk_intern_key_grow m self true line h (key_of w 2 q0 q1 0 0) newest
+          | 0 -> fk_intern_2_cold m self ((u64 line << 1) | 1) ((u64 h << 32) | u64 newest) w q0 q1
           | id -> id
       )
   )
@@ -1305,13 +1326,13 @@ let {pub} fk_mk_app_fwd : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, st
   )
 
 // for (u32 i = 0; i < RD_MASKS; i++) k += collect(s.m[i] & ~RD_MORE, frame - 63*i, p + k)
-let fk_mk_closure_masks : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m s frame p i k -> match i < fk_rd_masks with
+let fk_mk_closure_masks : mut ram -> u32 -> u32 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+  | m base frame p i k -> match i < fk_rd_masks with
     | false -> k
     | true -> (
-      let x := ld64 m (s + fkrdslot_m + u64 i * 8);
+      let x := fk_rds_get (ref m) (base + 1 + i);
       let c := fkf_collect_to_ram_raw m (x & 0x7fffffffffffffff) (frame - 63 * i) (p + u64 k * 4);
-      fk_mk_closure_masks m s frame p (i + 1) (k + c)
+      fk_mk_closure_masks m base frame p (i + 1) (k + c)
     )
 
 // for (u32 i = 1; i <= far[0]; i++) p[k++] = frame[far[i]];  (fast_eval.cpp:457)
@@ -1968,210 +1989,33 @@ let {pub} fk_frame_width : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge,
       )
   )
 
-// u32 wide_place(u32 row, u32 mask)  (fast_eval.cpp:667)
-let {pub} wide_place : mut ram -> u32 -> u32 -> u32 / fail escape :=
-  | m row mask -> (
-    let one := row_at m 1;
-    let r := div32 row one;
-    ((((r >> 4) * 0x9E3779B1) >> 7 << 4) | (r & 15)) & mask
-  )
-
-// the loop of find_wide (fast_eval.cpp:672)
-let fk_find_wide_from : mut ram -> u64 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
-  | m self row i -> (
-    let rds := ld64 m (self + fk_rds);
-    let s := rds + u64 i * fkrdslot_sizeof;
-    let sr := ld32 m (s + fkrdslot_row);
-    match decide_bool (sr = none_) with
-      | true -> 0
-      | false -> (match decide_bool (sr = row) with
-        | true -> s
-        | false -> (
-          let mask := ld32 m (self + fk_rd_mask);
-          fk_find_wide_from m self row ((i + 1) & mask)
-        ))
-  )
-
-// FK::RdSlot* FK::find_wide(u32 row)  (fast_eval.cpp:671)
-let {pub} fk_find_wide : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
-  | m self row -> (
-    let mask := ld32 m (self + fk_rd_mask);
-    let i := wide_place m row mask;
-    fk_find_wide_from m self row i
-  )
-
 // void FK::forget_reads()  (fast_eval.cpp:676)
 let {pub} fk_forget_reads : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
-    let mask0 := ld32 m (self + fk_rd_mask);
-    (match mask0 < 4 * fk_rd_most with
-      | true -> ()
-      | false -> (                  // a declaration had very many of its own
-        st32 m (self + fk_rd_mask) (4 * fk_rd_most - 1);
-        let old := ld64 m (self + fk_rds);
-        xfree m old;
-        let mk := ld32 m (self + fk_rd_mask);
-        let fresh := xmalloc m ((u64 mk + 1) * fkrdslot_sizeof);
-        st64 m (self + fk_rds) fresh
-      ));
-    let rds := ld64 m (self + fk_rds);
-    let mask := ld32 m (self + fk_rd_mask);
-    memset m rds 0xFF ((u64 mask + 1) * fkrdslot_sizeof);
-    st32 m (self + fk_rd_count) 0;
+    fk_rds_reset m;
     vec_clear m (self + fk_fars)
-  )
-
-// the first free slot from k on (fast_eval.cpp:701, 707)
-let fk_put_wide_free : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m rds mask k -> (
-    let r := ld32 m (rds + u64 k * fkrdslot_sizeof + fkrdslot_row);
-    match decide_bool (r = none_) with
-      | true -> k
-      | false -> fk_put_wide_free m rds mask ((k + 1) & mask)
-  )
-
-// for (u32 j = 0; j < cap; j++) (fast_eval.cpp:698)
-let fk_put_wide_move : mut ram -> u64 -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self old cap j -> match j < cap with
-    | false -> ()
-    | true -> (
-      let o := old + u64 j * fkrdslot_sizeof;
-      let r := ld32 m (o + fkrdslot_row);
-      (match decide_bool (r = none_) with
-        | true -> ()
-        | false -> (
-          let mask := ld32 m (self + fk_rd_mask);
-          let rds := ld64 m (self + fk_rds);
-          let k0 := wide_place m r mask;
-          let k := fk_put_wide_free m rds mask k0;
-          memcpy m (rds + u64 k * fkrdslot_sizeof) o fkrdslot_sizeof
-        ));
-      fk_put_wide_move m self old cap (j + 1)
-    )
-
-// the rest of put_wide, for a row that has no slot yet (fast_eval.cpp:691)
-let fk_put_wide_new : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m self s -> (
-    let count := ld32 m (self + fk_rd_count);
-    let mask0 := ld32 m (self + fk_rd_mask);
-    (match u64 mask0 < u64 (count + 1) * 2 with
-      | false -> ()
-      | true -> (
-        let old := ld64 m (self + fk_rds);
-        let cap := mask0 + 1;
-        st32 m (self + fk_rd_mask) (cap * 2 - 1);
-        let fresh := xmalloc m (u64 cap * 2 * fkrdslot_sizeof);
-        st64 m (self + fk_rds) fresh;
-        memset m fresh 0xFF (u64 cap * 2 * fkrdslot_sizeof);
-        fk_put_wide_move m self old cap 0;
-        xfree m old
-      ));
-    let row := ld32 m (s + fkrdslot_row);
-    let mask := ld32 m (self + fk_rd_mask);
-    let rds := ld64 m (self + fk_rds);
-    let i0 := wide_place m row mask;
-    let i := fk_put_wide_free m rds mask i0;
-    let at_i := rds + u64 i * fkrdslot_sizeof;
-    memcpy m at_i s fkrdslot_sizeof;
-    let c := ld32 m (self + fk_rd_count);
-    st32 m (self + fk_rd_count) (c + 1);
-    at_i
-  )
-
-// const FK::RdSlot* FK::put_wide(const FK::RdSlot* s)  (fast_eval.cpp:686)
-let {pub} fk_put_wide : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m self s -> (
-    let row := ld32 m (s + fkrdslot_row);
-    let had := fk_find_wide m self row;
-    match had with
-      | 0 -> fk_put_wide_new m self s
-      | _ -> (
-        memcpy m had s fkrdslot_sizeof;
-        had
-      )
   )
 
 // u64 FK::reads_far(u32 row)  (fast_eval.cpp:712)
 let {pub} fk_reads_far : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
   | m self row -> (
-    let s := fk_wide_masks m self row;
-    let far := ld32 m (s + fkrdslot_far);
+    let base := fk_wide_masks m self row;
+    let far := u32 (fk_rds_get (ref m) base >> 32);
     match decide_bool (far = none_) with
-      | false -> ld64 m (s + fkrdslot_m)
+      | false -> fk_rds_get (ref m) (base + 1)
       | true -> (
         let width := fk_frame_width m self row;
         match width with
           | 0 -> 0
           | _ -> (
             let w := fk_wide_reads m self row;
-            ld64 m (w + fkrdslot_m)
+            fk_rds_get (ref m) (w + 1)
           )
       )
   )
 
-// the loop of leave_binder (fast_eval.cpp:721)
-let leave_binder_from : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m p n i -> match i < n with
-    | false -> ()
-    | true -> (
-      let x := ld64 m (p + u64 i * 8);
-      let high := match i + 1 < n with
-        | true -> (
-          let y := ld64 m (p + u64 (i + 1) * 8);
-          (y & 1) << 62
-        )
-        | false -> u64 0;
-      st64 m (p + u64 i * 8) ((x >> 1) | high);
-      leave_binder_from m p n (i + 1)
-    )
-
-// void leave_binder(u64* m, u32 n)  (fast_eval.cpp:720)
-let {pub} leave_binder : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m p n -> leave_binder_from m p n 0
-
-// the loop of link_masks (fast_eval.cpp:725)
-let link_masks_from : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m p i -> match 0 < i with
-    | false -> ()
-    | true -> (
-      let x := ld64 m (p + u64 i * 8);
-      (match x with
-        | 0 -> ()
-        | _ -> (
-          let below := ld64 m (p + u64 (i - 1) * 8);
-          st64 m (p + u64 (i - 1) * 8) (below | 0x8000000000000000)
-        ));
-      link_masks_from m p (i - 1)
-    )
-
-// void link_masks(u64* m, u32 n)  (fast_eval.cpp:724)
-let {pub} link_masks : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m p n -> link_masks_from m p (n - 1)
-
-// for (i < RD_MASKS) m[i] = p->m[i] & ~RD_MORE (fast_eval.cpp:747)
-let fk_wide_masks_copy : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m to from i -> match i < fk_rd_masks with
-    | false -> ()
-    | true -> (
-      let x := ld64 m (from + u64 i * 8);
-      st64 m (to + u64 i * 8) (x & 0x7fffffffffffffff);
-      fk_wide_masks_copy m to from (i + 1)
-    )
-
-// for (i < RD_MASKS) s.m[i] |= m[i] (fast_eval.cpp:749, 823)
-let fk_or_masks : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m to from i -> match i < fk_rd_masks with
-    | false -> ()
-    | true -> (
-      let a := ld64 m (to + u64 i * 8);
-      let b := ld64 m (from + u64 i * 8);
-      st64 m (to + u64 i * 8) (a | b);
-      fk_or_masks m to from (i + 1)
-    )
-
-// the lambda add of wide_masks (fast_eval.cpp:738): what a part reads, seen from outside `under`
-// binders (0 or 1). known goes in and comes out.
-let fk_wide_masks_add : mut ram -> u64 -> u64 -> bool -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
+// the lambda add of wide_masks (fast_eval.cpp:738)
+let fk_wide_masks_add : mut ram -> u64 -> mut (array u64 4) -> bool -> u32 -> u32 -> bool / alloc, state, diverge, fail escape :=
   | m self s known r under -> match known with
     | false -> false
     | true -> (
@@ -2179,7 +2023,7 @@ let fk_wide_masks_add : mut ram -> u64 -> u64 -> bool -> u32 -> u32 -> bool / al
       let sup := node_sup m w;
       match decide_bool ((sup & sup_ovf) = 0) with
         | true -> (
-          fk_wide_masks_add_word m s (u64 sup) under;
+          s[0] := s[0] | (u64 sup >> (under & 63));
           true
         )
         | false -> (
@@ -2187,46 +2031,42 @@ let fk_wide_masks_add : mut ram -> u64 -> u64 -> bool -> u32 -> u32 -> bool / al
           match decide_bool ((hi & hi_more) = 0) with
             | false -> (
               let p := fk_wide_masks m self r;
-              let far := ld32 m (p + fkrdslot_far);
-              let top_mask := ld64 m (p + fkrdslot_m + u64 (fk_rd_masks - 1) * 8);
+              let far := u32 (fk_rds_get (ref m) p >> 32);
+              let m0 := fk_rds_get (ref m) (p + 1);
+              let m1 := fk_rds_get (ref m) (p + 2);
+              let m2 := fk_rds_get (ref m) (p + 3);
+              let m3 := fk_rds_get (ref m) (p + 4);
               let known2 := match decide_bool (far = none_) with
                 | true -> false
-                | false -> decide_bool ((top_mask & fk_rd_more) = 0);
-              let top := stack_top m;
-              let mm := stack_alloc m 32;
-              fk_wide_masks_copy m mm (p + fkrdslot_m) 0;
-              (match under with
-                | 0 -> ()
-                | _ -> leave_binder m mm fk_rd_masks);
-              fk_or_masks m (s + fkrdslot_m) mm 0;
-              stack_release m top;
+                | false -> decide_bool ((m3 & fk_rd_more) = 0);
+              let mm := mut [
+                m0 & 0x7fffffffffffffff,
+                m1 & 0x7fffffffffffffff,
+                m2 & 0x7fffffffffffffff,
+                m3 & 0x7fffffffffffffff,
+              ];
+              (match under with | 0 -> () | _ -> leave_binder_arr mm);
+              s[0] := s[0] | mm[0];
+              s[1] := s[1] | mm[1];
+              s[2] := s[2] | mm[2];
+              s[3] := s[3] | mm[3];
               known2
             )
             | true -> (
               let x := u64 (sup & (sup_ovf - 1)) | (u64 hi << (u64 sup_bits & 63));
-              fk_wide_masks_add_word m s x under;
+              s[0] := s[0] | (x >> (under & 63));
               true
             )
         )
     )
 
-// s.m[0] |= x >> under (fast_eval.cpp:754)
-let fk_wide_masks_add_word : mut ram -> u64 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m s x under -> (
-    let a := ld64 m (s + fkrdslot_m);
-    st64 m (s + fkrdslot_m) (a | (x >> (under & 63)))
-  )
-
 // the rest of wide_masks, for a row that has no slot yet (fast_eval.cpp:733)
-let fk_wide_masks_make : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let fk_wide_masks_make : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self row -> (
     stack_enter m;
-    let top := stack_top m;
-    let s := stack_alloc m fkrdslot_sizeof;
-    memset m s 0 fkrdslot_sizeof;
-    st32 m (s + fkrdslot_row) row;
+    let s := mut [u64 0, u64 0, u64 0, u64 0];
     let depth := ld32 m (self + fk_rd_depth);
-    let known := depth < 1000;   // a very deep term is for the others, which take less of the stack
+    let known := depth < 1000;
     st32 m (self + fk_rd_depth) (depth + 1);
     let (w, na, nb, nc) := row_get_wabc m row;
     let tg := match known with
@@ -2237,7 +2077,15 @@ let fk_wide_masks_make : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, f
         let listed := na < fk_rd_listed;
         (match listed with
           | false -> ()
-          | true -> st64 m (s + fkrdslot_m + u64 (div na 63) * 8) (u64 1 << ((mod na 63) & 63)));
+          | true -> (
+            let idx := div na 63;
+            let bit := u64 1 << ((mod na 63) & 63);
+            match idx with
+              | 0 -> (s[0] := bit;)
+              | 1 -> (s[1] := bit;)
+              | 2 -> (s[2] := bit;)
+              | _ -> (s[3] := bit;)
+          ));
         listed
       )
       | 3 -> (                                         // T_APP
@@ -2262,37 +2110,24 @@ let fk_wide_masks_make : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, f
       | _ -> known;
     let depth2 := ld32 m (self + fk_rd_depth);
     st32 m (self + fk_rd_depth) (depth2 - 1);
-    (match known_end with
-      | true -> ()
-      | false -> st32 m (s + fkrdslot_far) none_);
-    link_masks m (s + fkrdslot_m) fk_rd_masks;
-    let res := fk_put_wide m self s;
-    stack_release m top;
+    let far := match known_end with | true -> u32 0 | false -> none_;
+    link_masks_arr s;
+    let res := fk_put_wide_slot m row far s[0] s[1] s[2] s[3];
     stack_leave m;
     res
   )
 
-// const FK::RdSlot* FK::wide_masks(u32 row)  (fast_eval.cpp:731)
-let {pub} fk_wide_masks : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+// const FK::RdSlot* FK::wide_masks(u32 row)  (fast_eval.cpp:731) -> base index
+let {pub} fk_wide_masks : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self row -> (
-    let had := fk_find_wide m self row;
-    match had with
-      | 0 -> fk_wide_masks_make m self row
-      | _ -> had
+    let had := fk_find_wide (ref m) row;
+    match decide_bool (had = none_) with
+      | true -> fk_wide_masks_make m self row
+      | false -> had
   )
 
-// for (u64& m : p.m) m &= ~RD_MORE (fast_eval.cpp:809)
-let fk_wide_reads_unlink : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m p i -> match i < fk_rd_masks with
-    | false -> ()
-    | true -> (
-      let x := ld64 m (p + u64 i * 8);
-      st64 m (p + u64 i * 8) (x & 0x7fffffffffffffff);
-      fk_wide_reads_unlink m p (i + 1)
-    )
-
 // for (u32 j = 0; j < part.n; j++) under a binder (fast_eval.cpp:813); gives k
-let fk_wide_reads_shift : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fk_wide_reads_shift_arr : mut ram -> mut (array u64 4) -> u64 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m p part j k -> (
     let pn := vec_len m part;
     match j < pn with
@@ -2301,14 +2136,12 @@ let fk_wide_reads_shift : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 / alloc, st
         let x := vec_get32 m part j;
         match decide_bool (x = fk_rd_listed) with
           | true -> (
-            let at3 := p + u64 (fk_rd_masks - 1) * 8;
-            let a := ld64 m at3;
-            st64 m at3 (a | 0x4000000000000000);
-            fk_wide_reads_shift m p part (j + 1) k
+            p[3] := p[3] | 0x4000000000000000;
+            fk_wide_reads_shift_arr m p part (j + 1) k
           )
           | false -> (
             vec_set32 m part k (x - 1);
-            fk_wide_reads_shift m p part (j + 1) (k + 1)
+            fk_wide_reads_shift_arr m p part (j + 1) (k + 1)
           )
       )
   )
@@ -2357,23 +2190,31 @@ let fk_wide_reads_merge : mut ram -> u64 -> u32 -> u32 -> () / alloc, state, div
       )
   )
 
-// the part of the lambda add for a row with HI_MORE (fast_eval.cpp:804); p is a copy of its slot
-let fk_wide_reads_add_wide : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> () / alloc, state, diverge, fail escape :=
-  | m self s base p under -> (
-    let far := fk_far_list m self p;
+// the part of the lambda add for a row with HI_MORE (fast_eval.cpp:804)
+let fk_wide_reads_add_wide : mut ram -> u64 -> mut (array u64 4) -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m self s base q under -> (
+    let far := fk_far_list m self q;
+    let pm := mut [
+      fk_rds_get (ref m) (q + 1) & 0x7fffffffffffffff,
+      fk_rds_get (ref m) (q + 2) & 0x7fffffffffffffff,
+      fk_rds_get (ref m) (q + 3) & 0x7fffffffffffffff,
+      fk_rds_get (ref m) (q + 4) & 0x7fffffffffffffff,
+    ];
     let part := self + fk_far_part;
     vec_clear m part;
     let cnt := ld32 m far;
     vec_append m part 4 (far + 4) (u64 cnt);
-    fk_wide_reads_unlink m (p + fkrdslot_m) 0;
     (match under with
       | 0 -> ()
       | _ -> (
-        leave_binder m (p + fkrdslot_m) fk_rd_masks;
-        let k := fk_wide_reads_shift m (p + fkrdslot_m) part 0 0;
+        leave_binder_arr pm;
+        let k := fk_wide_reads_shift_arr m pm part 0 0;
         st32 m (part + vec_n) k
       ));
-    fk_or_masks m (s + fkrdslot_m) (p + fkrdslot_m) 0;
+    s[0] := s[0] | pm[0];
+    s[1] := s[1] | pm[1];
+    s[2] := s[2] | pm[2];
+    s[3] := s[3] | pm[3];
     let pn := vec_len m part;
     match pn with
       | 0 -> ()
@@ -2390,7 +2231,7 @@ let fk_wide_reads_add_wide : mut ram -> u64 -> u64 -> u32 -> u64 -> u32 -> () / 
   )
 
 // the lambda add of wide_reads (fast_eval.cpp:795)
-let fk_wide_reads_add : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+let fk_wide_reads_add : mut ram -> u64 -> mut (array u64 4) -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m self s base r under -> (
     let w := row_get_w m r;
     let sup := node_sup m w;
@@ -2399,32 +2240,32 @@ let fk_wide_reads_add : mut ram -> u64 -> u64 -> u32 -> u32 -> u32 -> () / alloc
       | true -> u64 sup
       | false -> (u64 (sup & (sup_ovf - 1)) | (u64 hi << (u64 sup_bits & 63)));
     match decide_bool ((hi & hi_more) = 0) with
-      | true -> fk_wide_masks_add_word m s x under
+      | true -> (s[0] := s[0] | (x >> (under & 63));)
       | false -> (
-        let top := stack_top m;
-        let p := stack_alloc m fkrdslot_sizeof;
         let q := fk_wide_reads m self r;
-        memcpy m p q fkrdslot_sizeof;
-        fk_wide_reads_add_wide m self s base p under;
-        stack_release m top
+        fk_wide_reads_add_wide m self s base q under
       )
   )
 
 // the rest of wide_reads (fast_eval.cpp:779)
-let fk_wide_reads_make : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+let fk_wide_reads_make : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self row -> (
     stack_enter m;
-    // This row's listed ones are on far_stk from `base` on.
-    let top := stack_top m;
-    let s := stack_alloc m fkrdslot_sizeof;
-    memset m s 0 fkrdslot_sizeof;
-    st32 m (s + fkrdslot_row) row;
+    let s := mut [u64 0, u64 0, u64 0, u64 0];
     let far_stk := self + fk_far_stk;
     let base := vec_len m far_stk;
     let (w, na, nb, nc) := row_get_wabc m row;
     (match w & 15 with
       | 0 -> (match na < fk_rd_listed with              // T_BVAR
-        | true -> st64 m (s + fkrdslot_m + u64 (div na 63) * 8) (u64 1 << ((mod na 63) & 63))
+        | true -> (
+          let idx := div na 63;
+          let bit := u64 1 << ((mod na 63) & 63);
+          match idx with
+            | 0 -> (s[0] := bit;)
+            | 1 -> (s[1] := bit;)
+            | 2 -> (s[2] := bit;)
+            | _ -> (s[3] := bit;)
+        )
         | false -> vec_push32 m far_stk na)
       | 3 -> (                                          // T_APP
         fk_wide_reads_add m self s base na 0;
@@ -2448,35 +2289,32 @@ let fk_wide_reads_make : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, f
       | _ -> ());
     let stk_n := vec_len m far_stk;
     let many := stk_n - base;
-    (match many with
-      | 0 -> ()
+    let far := match many with
+      | 0 -> u32 0
       | _ -> (
-        let at3 := s + fkrdslot_m + u64 (fk_rd_masks - 1) * 8;
-        let a := ld64 m at3;
-        st64 m at3 (a | fk_rd_more);
+        s[3] := s[3] | fk_rd_more;
         let fars := self + fk_fars;
         let fars_n := vec_len m fars;
-        st32 m (s + fkrdslot_far) fars_n;
         vec_push32 m fars many;
         let d := vec_data m far_stk;
         vec_append m fars 4 (d + u64 base * 4) (u64 many);
-        st32 m (far_stk + vec_n) base
-      ));
-    link_masks m (s + fkrdslot_m) fk_rd_masks;
-    let res := fk_put_wide m self s;
-    stack_release m top;
+        st32 m (far_stk + vec_n) base;
+        fars_n
+      );
+    link_masks_arr s;
+    let res := fk_put_wide_slot m row far s[0] s[1] s[2] s[3];
     stack_leave m;
     res
   )
 
-// const FK::RdSlot* FK::wide_reads(u32 row)  (fast_eval.cpp:776)
-let {pub} fk_wide_reads : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
+// const FK::RdSlot* FK::wide_reads(u32 row)  (fast_eval.cpp:776) -> base index
+let {pub} fk_wide_reads : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self row -> (
-    let had := fk_find_wide m self row;
-    match had with
-      | 0 -> fk_wide_reads_make m self row
-      | _ -> (
-        let far := ld32 m (had + fkrdslot_far);
+    let had := fk_find_wide (ref m) row;
+    match decide_bool (had = none_) with
+      | true -> fk_wide_reads_make m self row
+      | false -> (
+        let far := u32 (fk_rds_get (ref m) had >> 32);
         match decide_bool (far = none_) with
           | false -> had
           | true -> fk_wide_reads_make m self row
@@ -2504,9 +2342,9 @@ let {pub} fk_grow_frame : mut ram -> u64 -> u32 -> u64 -> u32 -> u32 / alloc, st
   )
 
 // while (!(wide->m[last] & ~RD_MORE) && last) last-- (fast_eval.cpp:881)
-let fk_open_frame_last : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fk_open_frame_last : mut ram -> u32 -> u32 -> u32 / diverge :=
   | m wide last -> (
-    let x := ld64 m (wide + fkrdslot_m + u64 last * 8);
+    let x := fk_rds_get (ref m) (wide + 1 + last);
     match decide_bool ((x & 0x7fffffffffffffff) = 0) with
       | false -> last
       | true -> (match last with
@@ -2515,7 +2353,7 @@ let fk_open_frame_last : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, f
   )
 
 // the branch for RD_MORE (fast_eval.cpp:875): m, width, room, wide, far
-let fk_open_frame_wide : mut ram -> u64 -> u32 -> u64 -> (u64, u32, u32, u64, u64) / alloc, state, diverge, fail escape :=
+let fk_open_frame_wide : mut ram -> u64 -> u32 -> u64 -> (u64, u32, u32, u32, u64) / alloc, state, diverge, fail escape :=
   | m self row mm -> (
     let wide := fk_wide_reads m self row;
     let far := fk_far_list m self wide;
@@ -2523,7 +2361,7 @@ let fk_open_frame_wide : mut ram -> u64 -> u32 -> u64 -> (u64, u32, u32, u64, u6
     let many := ld32 m far;
     let width := match many with
       | 0 -> (
-        let x := ld64 m (wide + fkrdslot_m + u64 last * 8);
+        let x := fk_rds_get (ref m) (wide + 1 + last);
         63 * last + 64 - clz64 x
       )
       | _ -> (
@@ -2535,11 +2373,11 @@ let fk_open_frame_wide : mut ram -> u64 -> u32 -> u64 -> (u64, u32, u32, u64, u6
   )
 
 // for (u32 i = 1; i < RD_MASKS; i++) off = fkf_spread_val(...); gives off
-let fk_open_frame_spread : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc, state, diverge, fail escape :=
+let fk_open_frame_spread : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / state, diverge :=
   | m wide v off t i -> match i < fk_rd_masks with
     | false -> off
     | true -> (
-      let x := ld64 m (wide + fkrdslot_m + u64 i * 8);
+      let x := fk_rds_get (ref m) (wide + 1 + i);
       let off2 := fkf_spread_val m v off (t - 63 * i) (x & 0x7fffffffffffffff);
       fk_open_frame_spread m wide v off2 t (i + 1)
     )

@@ -55,7 +55,7 @@ let env.package.fk_frame.(
   fks_copy_rev_to_frame, fks_len, fks_pop, fks_push, fks_trunc,
 )
 let env.package.fk_map.(
-  fkm_clear, fkm_close_locals, fkm_get, fkm_has, fkm_lcount_inc, fkm_open_clear, fkm_open_len,
+  fk_rds_cnt, fkm_clear, fkm_close_locals, fkm_get, fkm_has, fkm_lcount_inc, fkm_open_clear, fkm_open_len,
   fkm_open_push, fkm_put,
 )
 let env.package.fk_val.(val_copy_q_to_ram, val_get_u32, val_get_u64, val_get_w_core, val_get_w_done, val_get_w_ty, val_get_wa, val_get_wab, val_set_u32)
@@ -5105,8 +5105,7 @@ let {pub} fk_check_decl : mut ram -> u64 -> u64 -> bool / alloc, state, diverge,
     (match task < seen with
       | true -> ()
       | false -> st32 m (self + fk_tasks_seen) (task + 1));
-    let rd_count := ld32 m (self + fk_rd_count);
-    (match fk_rd_most < rd_count with
+    (match fk_rd_most < fk_rds_cnt (ref m) with
       | true -> fk_forget_reads m self
       | false -> ());
     st32 m (self + fk_rd_depth) 0;

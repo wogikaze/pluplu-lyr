@@ -12,7 +12,7 @@ let env.package.fast_eval.(
 let env.package.fast_h.(tier_used)
 let env.package.fk_frame.(fkf_bottom, fks_trunc)
 let env.package.fk_intern.(fk_nl_reset)
-let env.package.fk_map.(fkm_clear, fkm_open_clear)
+let env.package.fk_map.(fk_rds_init, fkm_clear, fkm_open_clear)
 let env.package.fk_val.(val_init_tiers)
 let env.package.globals.(gv_g, gv_g_stack_limit)
 let env.package.lay_base_h.(genmap_sizeof)
@@ -100,10 +100,7 @@ let fk_init_caches : mut ram -> u64 -> u32 -> () / alloc, state, diverge, fail e
     htab_init m (self + fk_subt) cap;
     htab_init m (self + fk_bigt) 256;
     htab_init m (self + fk_strt) 256;
-    st32 m (self + fk_rd_mask) (cap - 1);
-    let rds := xmalloc m (u64 cap * fkrdslot_sizeof);
-    st64 m (self + fk_rds) rds;
-    memset m rds 0xFF (u64 cap * fkrdslot_sizeof);
+    fk_rds_init m cap;
     (match ld64 m env_pb with
       | 3 -> (
         let probe := self + fk_probe;

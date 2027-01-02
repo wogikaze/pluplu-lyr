@@ -6,18 +6,21 @@
 //   id 4: lcount    (m.fk_gm_d, tag 2 << 28, cleared on check_decl / reset_open)
 // Each map stores interleaved [key : u64, (gen << 32) | val : u64] in a vec u64.
 // Metadata in m.fk_gm_meta[slot * 4 + 0..3] = [mask, gen, count, grow_at] (slot in 0..2).
+let env.package.const_base_h.(none_)
+let env.package.const_fast_h.(fk_rd_most)
 let env.package.machine.(
   escape, no_memory, ram,
 )
 let env.core.array.(array, slice, vec)
 let env.core.bool.(bool, decide_bool, false, true)
 let env.core.effect.(diverge, fail, state)
-let env.core.mem.(alloc, mut, ref)
+let env.core.mem.(alloc, mem, mut, ref)
 let env.core.num.(u32, u64)
 let env.core.option.(none, some)
 let env.core.result.(err, ok)
 let env.core.simd.(simd)
 let env.std.(vec)
+let env.alloc.vec.(reserve)
 
 let gm_hash : u64 -> u32 -> u32 :=
   | key mask -> u32 ((((key ^ (key >> 33)) * 0xff51afd7ed558ccd) >> 32) & 0xffffffff) & mask
@@ -118,6 +121,7 @@ let grow_tbl : mut (vec u64) -> mut (vec u32) -> u32 -> () / alloc, state, diver
     match old_mask with
       | 0 -> (
         vec.truncate 0 tbl;
+        (match reserve 128 tbl with | ok _ -> () | err _ -> fail no_memory);
         push_zeros64 tbl 128;
         meta_set meta base 63;
         meta_set meta (base + 1) 1;
@@ -129,12 +133,11 @@ let grow_tbl : mut (vec u64) -> mut (vec u32) -> u32 -> () / alloc, state, diver
         let cnt := meta_get meta (base + 2);
         let new_cap := (old_mask + 1) << 1;
         let new_mask := new_cap - 1;
-        let old := mut (vec.empty ());
-        append_u64_slice tbl 0 (vec.len tbl) old;
-        vec.truncate 0 tbl;
+        let old := mem.replace tbl (vec.empty ());
+        (match reserve (new_cap * 2) tbl with | ok _ -> () | err _ -> fail no_memory);
         push_zeros64 tbl (new_cap * 2);
         let tlen := vec.len tbl;
-        rehash_loop (vec.view old) (mut tbl[0..tlen]) new_mask gen 0;
+        rehash_loop (vec.view (ref old)) (mut tbl[0..tlen]) new_mask gen 0;
         meta_set meta base new_mask;
         meta_set meta (base + 1) 1;
         meta_set meta (base + 2) cnt;
@@ -367,4 +370,209 @@ let {pub} fkm_restore : mut ram -> (vec u64, vec u32) -> () / alloc, state, dive
     vec.truncate 0 m.fk_open_ty_v;
     append_u32_slice src32 1 (1 + nm) m.fk_gm_meta;
     append_u32_slice src32 (1 + nm) (vec.len src32) m.fk_open_ty_v;
+  )
+
+// ---- Native FK::rds stored in m.copy_tab (idle during check):
+//   len = (cap << 3) + 1; last element [cap << 3] holds mask | (cnt << 32).
+//   Each slot i (base = i << 3): +0 = row | (far << 32), +1..+4 = m[0..3].
+
+let {pub} fk_rds_get : ref ram -> u32 -> u64 :=
+  | m i -> match i < vec.len m.copy_tab with | true -> m.copy_tab[i] | false -> u64 0
+
+let fk_rds_meta : ref (vec u64) -> u64 :=
+  | v -> match 0 < vec.len v with
+    | true -> v[vec.len v - 1]
+    | false -> u64 0
+
+let {pub} fk_rds_cnt : ref ram -> u32 :=
+  | m -> u32 (fk_rds_meta (ref m.copy_tab) >> 32)
+
+let fk_rds_set_meta : mut (vec u64) -> u32 -> u32 -> () / state :=
+  | v mask cnt -> match 0 < vec.len v with
+    | true -> (v[vec.len v - 1] := u64 mask | (u64 cnt << 32);)
+    | false -> ()
+
+let rds_fill_ff_loop : mut (vec u64) -> slice u64 16 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs tile want -> match vec.len xs < want with
+    | false -> ()
+    | true -> (match vec.append tile xs with
+      | ok _ -> rds_fill_ff_loop xs tile want
+      | err _ -> fail no_memory)
+
+let rds_fill_ff : mut (vec u64) -> u32 -> () / alloc, state, diverge, fail escape :=
+  | xs want -> (
+    (match reserve (want + 1) xs with | ok _ -> () | err _ -> fail no_memory);
+    let ff : u64 := 0xffffffffffffffff;
+    let tile : array u64 16 := [
+      ff, ff, ff, ff, ff, ff, ff, ff, ff, ff, ff, ff, ff, ff, ff, ff,
+    ];
+    rds_fill_ff_loop xs tile[0..16] (want + 1);
+    vec.truncate (want + 1) xs
+  )
+
+let rds_clear_rows : mut (slice u64) -> u32 -> u32 -> () / state, diverge :=
+  | rds base lim when (base < lim) ∧ (base < slice.len rds) -> (
+    rds[base] := 0xffffffffffffffff;
+    rds_clear_rows rds (base + 8) lim
+  )
+  | _ _ _ -> ()
+
+let rds_clear_rows_vec : mut (vec u64) -> () / state, diverge :=
+  | rds -> (
+    let n := vec.len rds;
+    match 0 < n with
+      | true -> rds_clear_rows (mut rds[0..n]) 0 (n - 1)
+      | false -> ()
+  )
+
+let {pub} fk_rds_init : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m cap -> (
+    vec.truncate 0 m.copy_tab;
+    rds_fill_ff m.copy_tab (cap << 3);
+    fk_rds_set_meta m.copy_tab (cap - 1) 0
+  )
+
+let {pub} fk_rds_reset : mut ram -> () / alloc, state, diverge, fail escape :=
+  | m -> (
+    let mask0 := u32 (fk_rds_meta (ref m.copy_tab) & 0xffffffff);
+    match mask0 < 4 * fk_rd_most with
+      | true -> (
+        rds_clear_rows_vec m.copy_tab;
+        fk_rds_set_meta m.copy_tab mask0 0
+      )
+      | false -> (
+        let cap := 4 * fk_rd_most;
+        vec.truncate 0 m.copy_tab;
+        rds_fill_ff m.copy_tab (cap << 3);
+        fk_rds_set_meta m.copy_tab (cap - 1) 0
+      )
+  )
+
+let wide_place_u32 : u32 -> u32 -> u32 :=
+  | row mask -> (
+    let r := u32 ((u64 row * 0xaaaaaaab) >> 33);
+    ((((r >> 4) * 0x9E3779B1) >> 7 << 4) | (r & 15)) & mask
+  )
+
+let fk_find_wide_sl : ref (slice u64) -> u32 -> u32 -> u32 -> u32 / diverge :=
+  | rds mask row i -> (
+    let base := i << 3;
+    match base < slice.len rds with
+      | false -> none_
+      | true -> (
+        let sr := u32 (rds[base] & 0xffffffff);
+        match decide_bool (sr = none_) with
+          | true -> none_
+          | false -> match decide_bool (sr = row) with
+            | true -> base
+            | false -> fk_find_wide_sl rds mask row ((i + 1) & mask)
+      )
+  )
+
+let {pub} fk_find_wide : ref ram -> u32 -> u32 / diverge :=
+  | m row -> (
+    let mask := u32 (fk_rds_meta (ref m.copy_tab) & 0xffffffff);
+    fk_find_wide_sl (vec.view (ref m.copy_tab)) mask row (wide_place_u32 row mask)
+  )
+
+let fk_put_wide_free_sl : ref (slice u64) -> u32 -> u32 -> u32 / diverge :=
+  | rds mask k -> (
+    let base := k << 3;
+    match base < slice.len rds with
+      | false -> base
+      | true -> match decide_bool (u32 (rds[base] & 0xffffffff) = none_) with
+        | true -> base
+        | false -> fk_put_wide_free_sl rds mask ((k + 1) & mask)
+  )
+
+let fk_put_wide_reinsert : mut (slice u64) -> u32 -> u64 -> u64 -> u64 -> u64 -> u64 -> u32 -> () / state, diverge :=
+  | dst mask rf m0 m1 m2 m3 k -> (
+    let base := k << 3;
+    match (base < 0xfffffffb) ∧ (base + 4 < slice.len dst) with
+      | false -> ()
+      | true -> match decide_bool (u32 (dst[base] & 0xffffffff) = none_) with
+        | true -> (
+          dst[base] := rf;
+          dst[base + 1] := m0;
+          dst[base + 2] := m1;
+          dst[base + 3] := m2;
+          dst[base + 4] := m3;
+        )
+        | false -> fk_put_wide_reinsert dst mask rf m0 m1 m2 m3 ((k + 1) & mask)
+  )
+
+let fk_put_wide_move_sl : ref (slice u64) -> u32 -> mut (slice u64) -> u32 -> u32 -> () / state, diverge :=
+  | old old_lim dst mask base when (base < old_lim) ∧ (base < 0xfffffffb) ∧ (base + 4 < slice.len old) -> (
+    let rf := old[base];
+    let r := u32 (rf & 0xffffffff);
+    (match decide_bool (r = none_) with
+      | true -> ()
+      | false -> fk_put_wide_reinsert dst mask rf old[base + 1] old[base + 2] old[base + 3] old[base + 4] (wide_place_u32 r mask));
+    fk_put_wide_move_sl old old_lim dst mask (base + 8)
+  )
+  | _ _ _ _ _ -> ()
+
+let fk_put_wide_move_vec : ref (vec u64) -> mut (vec u64) -> u32 -> () / state, diverge :=
+  | old dst mask -> (
+    let olen := vec.len old;
+    let old_lim := match 0 < olen with | true -> olen - 1 | false -> u32 0;
+    let nlen := vec.len dst;
+    fk_put_wide_move_sl (vec.view old) old_lim (mut dst[0..nlen]) mask 0
+  )
+
+let fk_put_wide_write_vec : mut (vec u64) -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> () / state :=
+  | rds base row far m0 m1 m2 m3 when (base < 0xfffffffb) ∧ (base + 4 < vec.len rds) -> (
+    let e := mut rds[base..base + 5];
+    e[0] := u64 row | (u64 far << 32);
+    e[1] := m0;
+    e[2] := m1;
+    e[3] := m2;
+    e[4] := m3;
+  )
+  | _ _ _ _ _ _ _ _ -> ()
+
+let {pub} fk_put_wide_slot : mut ram -> u32 -> u32 -> u64 -> u64 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
+  | m row far m0 m1 m2 m3 -> (
+    let had := fk_find_wide (ref m) row;
+    match decide_bool (had = none_) with
+      | false -> (
+        fk_put_wide_write_vec m.copy_tab had row far m0 m1 m2 m3;
+        had
+      )
+      | true -> (
+        let meta := fk_rds_meta (ref m.copy_tab);
+        let mask0 := u32 (meta & 0xffffffff);
+        let count := u32 (meta >> 32);
+        let mask := match u64 mask0 < u64 (count + 1) * 2 with
+          | false -> mask0
+          | true -> (
+            let cap := mask0 + 1;
+            let new_cap := cap << 1;
+            let new_mask := new_cap - 1;
+            let old := mem.replace m.copy_tab (vec.empty ());
+            rds_fill_ff m.copy_tab (new_cap << 3);
+            fk_put_wide_move_vec (ref old) m.copy_tab new_mask;
+            new_mask
+          );
+        let base := fk_put_wide_free_sl (vec.view (ref m.copy_tab)) mask (wide_place_u32 row mask);
+        fk_put_wide_write_vec m.copy_tab base row far m0 m1 m2 m3;
+        fk_rds_set_meta m.copy_tab mask (count + 1);
+        base
+      )
+  )
+
+let {pub} leave_binder_arr : mut (array u64 4) -> () / state :=
+  | p -> (
+    let x0 := p[0]; let x1 := p[1]; let x2 := p[2]; let x3 := p[3];
+    p[0] := (x0 >> 1) | ((x1 & 1) << 62);
+    p[1] := (x1 >> 1) | ((x2 & 1) << 62);
+    p[2] := (x2 >> 1) | ((x3 & 1) << 62);
+    p[3] := x3 >> 1;
+  )
+
+let {pub} link_masks_arr : mut (array u64 4) -> () / state :=
+  | p -> (
+    (match p[3] with | 0 -> () | _ -> (p[2] := p[2] | 0x8000000000000000;));
+    (match p[2] with | 0 -> () | _ -> (p[1] := p[1] | 0x8000000000000000;));
+    (match p[1] with | 0 -> () | _ -> (p[0] := p[0] | 0x8000000000000000;));
   )

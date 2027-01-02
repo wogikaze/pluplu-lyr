@@ -45,8 +45,15 @@ let {pub} val_init_tiers : mut ram -> () / alloc, state, diverge, fail escape :=
   | m -> (
     vec.truncate 0 m.fk_c;
     vec.truncate 0 m.fk_o;
-    reserve_u32 8388608 m.fk_c;
-    reserve_u32 2097152 m.fk_o;
+    (match (¬ m.shared) ∧ (m.file_len < 262144) with
+      | true -> (
+        reserve_u32 65536 m.fk_c;
+        reserve_u32 32768 m.fk_o;
+      )
+      | false -> (
+        reserve_u32 8388608 m.fk_c;
+        reserve_u32 2097152 m.fk_o;
+      ));
     fk_zero_grow m.fk_c 16;
     let ph_i := ph << 1;
     match true with

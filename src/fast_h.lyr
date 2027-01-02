@@ -48,7 +48,7 @@ let env.package.lay_fast_h.(
   fkfieldfn_sizeof, fkfieldrow_d, fkfieldrow_idx, fkfieldrow_sizeof, fkfieldrow_sname,
   fklistslot_sizeof, fknamedslot_sizeof,
   fkplaces_constant, fkplaces_equal, fkplaces_level, fkplaces_list, fkplaces_loose, fkplaces_shut,
-  fkrdslot_far, fkrdslot_m, htab_base_cap, htab_count,
+  htab_base_cap, htab_count,
   htab_mask, htab_t, tier_first, tier_made, tier_n, tier_sizeof,
 )
 let env.package.lay_store_h.(
@@ -703,14 +703,18 @@ let {pub} fk_need_closed : mut ram -> u64 -> u32 -> () / alloc, state, diverge, 
   )
 
 // const u32* FK::far_list(const FK::RdSlot* s)  (fast.h:572)
-let {pub} fk_far_list : mut ram -> u64 -> u64 -> u64 / fail escape :=
-  | m self s -> (
-    let last := ld64 m (s + fkrdslot_m + u64 (fk_rd_masks - 1) * 8);
+let {pub} fk_far_list : mut ram -> u64 -> u32 -> u64 / fail escape :=
+  | m self base -> (
+    let last := match (base < 0xfffffffb) ∧ (base + 4 < vec.len m.copy_tab) with
+      | true -> m.copy_tab[base + 4]
+      | false -> u64 0;
     match last & fk_rd_more with
       | 0 -> gv_far_list_none
       | _ -> (
         let d := ld64 m (self + fk_fars + vec_d);
-        let far := ld32 m (s + fkrdslot_far);
+        let far := match base < vec.len m.copy_tab with
+          | true -> u32 (m.copy_tab[base] >> 32)
+          | false -> u32 0;
         d + u64 far * 4
       )
   )

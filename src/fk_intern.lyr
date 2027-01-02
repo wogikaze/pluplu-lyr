@@ -163,6 +163,7 @@ let {pub} fk_nl_reset : mut ram -> () / alloc, state, fail escape :=
         reserve_u32 131072 m.fk_bk_c;
         reserve_u32 65536 m.fk_nl_o;
         reserve_u32 65536 m.fk_bk_o;
+        reserve_u32 4096 m.fk_frame;
       )
       | false -> match m.file_len < 262144 with
         | true -> (
