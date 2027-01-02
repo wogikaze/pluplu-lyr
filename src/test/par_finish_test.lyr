@@ -1,0 +1,224 @@
+// Regression tests for parallel open-row finishing (Stage 3D):
+// 1. Concentrated hang collisions past rep & c into copy_tab + duplicate dedup
+// 2. Long cross-boundary dependency chain (app/lam/pi/let/proj/mdata + bvar >= 22 / hi_more)
+// 3. Duplicate open rows racing across threads
+// 4. Adversarial forward refs, cycles, out-of-bounds child IDs (zero infinite loop)
+// 5. Determinism across thread counts (2, 4, 8)
+let env.core.array.(array, vec)
+let env.core.bool.(bool, decide_bool, false, true)
+let env.core.effect.(attempt, diverge, fail, log, state)
+let env.core.io.(println)
+let env.core.mem.(alloc, mut, ref)
+let env.core.num.(u32, u64)
+let env.core.result.(err, ok)
+let env.core.task.(async)
+let env.package.const_store_h.(
+  f_copy, f_ready, hi_more, sup_bits, t_app, t_bvar, t_const, t_lam, t_let, t_mdata, t_pi, t_proj, t_sort,
+)
+let env.package.globals.(gv_no_levels)
+let env.package.machine.(bug, escape, failure_text, no_memory, ram, ram_new)
+let env.package.par_finish.(par_finish_nodes)
+let env.std.(vec)
+let env.std.host.(exit, failure, success, write_error)
+
+let nl0 : u32 := u32 (gv_no_levels & 0xffffffff)
+let nl1 : u32 := u32 (gv_no_levels >> 32)
+
+let push_node : mut (vec u32) -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, fail escape :=
+  | ns w a b c -> (
+    let row : array u32 6 := [w, a, b, c, 0, 0];
+    match vec.append row[0..6] ns with | ok _ -> () | err _ -> fail no_memory
+  )
+
+let get_w : ref (vec u32) -> u32 -> u32 :=
+  | ns ie -> (let i := ie * 6; match i < vec.len ns with | true -> ns[i] | false -> 0)
+
+let get_hi : ref (vec u32) -> u32 -> u32 :=
+  | ns ie -> (let i := ie * 6 + 4; match i < vec.len ns with | true -> ns[i] | false -> 0)
+
+let get_rep : ref (vec u32) -> u32 -> u32 :=
+  | ns ie -> (let i := ie * 6 + 5; match i < vec.len ns with | true -> ns[i] | false -> 0)
+
+let canon_id : ref (vec u32) -> u32 -> u32 :=
+  | ns ie -> match get_w ns ie & f_copy with | 0 -> ie * 3 | _ -> get_rep ns ie
+
+let push_consts : mut (vec u32) -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | ns i n when i < n -> (push_node ns t_const (i + 1) nl0 nl1; push_consts ns (i + 1) n)
+  | _ _ _ -> ()
+
+let push_concentrated_apps : mut (vec u32) -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | ns hang i n when i < n -> (
+    // ca = (i + 1) * 3 < hang, cb = hang -> new32(ca, cb) == hang for ALL n distinct apps!
+    push_node ns t_app ((i + 1) * 3) hang 0;
+    push_concentrated_apps ns hang (i + 1) n
+  )
+  | _ _ _ _ -> ()
+
+let check_concentrated : mut ram -> ref (vec u32) -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m ns base1 base2 i when i < 64 -> (
+    let ie1 := base1 + i;
+    let ie2 := base2 + i;
+    let w1 := get_w ns ie1;
+    let w2 := get_w ns ie2;
+    (match (w1 & f_ready) with | 0 -> fail (bug m "concentrated row1 not ready") | _ -> ());
+    (match (w2 & f_ready) with | 0 -> fail (bug m "concentrated row2 not ready") | _ -> ());
+    (match decide_bool ((w1 & ~f_copy) = (w2 & ~f_copy)) with | true -> () | false -> fail (bug m "concentrated w mismatch"));
+    (match decide_bool (canon_id ns ie1 = canon_id ns ie2) with | true -> () | false -> fail (bug m "concentrated dup not deduped"));
+    (match 0 < i with
+      | false -> ()
+      | true -> match decide_bool (canon_id ns ie1 = canon_id ns base1) with
+        | false -> ()
+        | true -> fail (bug m "concentrated distinct merged"));
+    check_concentrated m ns base1 base2 (i + 1)
+  )
+  | _ _ _ _ _ -> ()
+
+let test_concentrated : mut ram -> u32 -> () / alloc, async, state, sync, diverge, fail escape :=
+  | m th -> (
+    let ns : vec u32 := mut (vec.empty ());
+    let ctab : vec u64 := mut (vec.empty ());
+    push_node ns t_bvar 0 0 0;            // ie 0 (row 0)
+    push_consts ns 0 64;                  // ie 1..64: distinct consts 1..64
+    push_node ns t_const 999 nl0 nl1;     // ie 65 (row 195)
+    push_node ns t_app 0 195 0;           // ie 66 (row 198): open app(bvar 0, const 999), shared hang target!
+    push_node ns t_bvar 55 0 0;           // ie 67 (row 201): bvar 55 -> hi_more
+    push_node ns t_app 195 201 0;         // ie 68 (row 204): app(const 999, bvar 55) -> hi_more
+    // First 64 distinct open apps all hanging on row 198 (forces 62 past rep & c into copy_tab!)
+    push_concentrated_apps ns 198 0 64;   // ie 69..132
+    // Second 64 duplicate open apps (must dedup against first 64!)
+    push_concentrated_apps ns 198 0 64;   // ie 133..196
+    // Also test relative bvar shift equivalence: app(const 999, bvar 0) == app(const 999, bvar 5)
+    push_node ns t_bvar 5 0 0;            // ie 197 (row 591)
+    push_node ns t_app 195 0 0;           // ie 198
+    push_node ns t_app 195 591 0;         // ie 199 (must dedup with ie 198!)
+    let nn := 200;
+    let (_, ndef) := par_finish_nodes ns ctab nn 1024 th;
+    (match ndef with | 0 -> () | _ -> fail (bug m "concentrated ndef != 0"));
+    check_concentrated m (ref ns) 69 133 0;
+    let h55 := get_hi (ref ns) 68;
+    (match decide_bool ((h55 & hi_more) = hi_more) with | true -> () | false -> fail (bug m "missing hi_more"));
+    match decide_bool (canon_id (ref ns) 198 = canon_id (ref ns) 199) with
+      | true -> ()
+      | false -> fail (bug m "shifted bvar not deduped")
+  )
+
+let push_chain : mut (vec u32) -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | ns i n when i < n -> (
+    let prev := (i - 1) * 3;
+    let k := i & 7;
+    (match k with
+      | 0 -> push_node ns t_app prev 3 0           // app(prev, bvar 0)
+      | 1 -> push_node ns t_lam 0 prev 1           // lam(sort 0, prev)
+      | 2 -> push_node ns t_pi 0 prev 2            // pi(sort 0, prev)
+      | 3 -> push_node ns t_let 0 3 prev           // let(sort 0, bvar 0, prev)
+      | 4 -> push_node ns t_proj 7 0 prev          // proj(7, 0, prev)
+      | 5 -> push_node ns t_mdata prev 0 0         // mdata(prev)
+      | 6 -> push_node ns t_app 6 prev 0           // app(bvar 25, prev)  -> hi != 0
+      | _ -> push_node ns t_app prev 9 0);         // app(prev, const 1)
+    push_chain ns (i + 1) n
+  )
+  | _ _ _ -> ()
+
+let push_dups : mut (vec u32) -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | ns target i n when i < n -> (
+    push_node ns t_app target 3 0;
+    push_dups ns target (i + 1) n
+  )
+  | _ _ _ _ -> ()
+
+let check_all_ready : mut ram -> ref (vec u32) -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m ns i n when i < n -> (
+    match get_w ns i & f_ready with
+      | 0 -> fail (bug m "chain row not ready")
+      | _ -> check_all_ready m ns (i + 1) n
+  )
+  | _ _ _ _ -> ()
+
+let check_dups_same : mut ram -> ref (vec u32) -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m ns first_canon i n when i < n -> (
+    match decide_bool (canon_id ns i = first_canon) with
+      | true -> check_dups_same m ns first_canon (i + 1) n
+      | false -> fail (bug m "racing dup different canon")
+  )
+  | _ _ _ _ _ -> ()
+
+let build_chain_and_dups : mut (vec u32) -> () / alloc, state, diverge, fail escape :=
+  | ns -> (
+    push_node ns t_sort 0 0 0;          // ie 0 (row 0)
+    push_node ns t_bvar 0 0 0;          // ie 1 (row 3)
+    push_node ns t_bvar 25 0 0;         // ie 2 (row 6) — hi != 0
+    push_node ns t_const 1 nl0 nl1;     // ie 3 (row 9)
+    push_chain ns 4 2048;               // ie 4..2047: 2044-deep cross-chunk chain
+    push_dups ns (2047 * 3) 0 256       // ie 2048..2303: 256 racing duplicates
+  )
+
+let check_same_words : mut ram -> ref (vec u32) -> ref (vec u32) -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m a b i n when i < n -> (
+    let wa := get_w a i & ~f_copy;
+    let wb := get_w b i & ~f_copy;
+    let ha := get_hi a i;
+    let hb := get_hi b i;
+    match decide_bool ((wa = wb) ∧ (ha = hb)) with
+      | true -> check_same_words m a b (i + 1) n
+      | false -> fail (bug m "nondeterministic word/hi across thread counts")
+  )
+  | _ _ _ _ _ -> ()
+
+let test_chain_and_determinism : mut ram -> () / alloc, async, state, sync, diverge, fail escape :=
+  | m -> (
+    let ns2 : vec u32 := mut (vec.empty ()); let ct2 : vec u64 := mut (vec.empty ());
+    let ns4 : vec u32 := mut (vec.empty ()); let ct4 : vec u64 := mut (vec.empty ());
+    let ns8 : vec u32 := mut (vec.empty ()); let ct8 : vec u64 := mut (vec.empty ());
+    build_chain_and_dups ns2; build_chain_and_dups ns4; build_chain_and_dups ns8;
+    let nn := 2304;
+    let (_, d2) := par_finish_nodes ns2 ct2 nn 2048 2;
+    let (_, d4) := par_finish_nodes ns4 ct4 nn 2048 4;
+    let (_, d8) := par_finish_nodes ns8 ct8 nn 2048 8;
+    (match decide_bool ((d2 = 0) ∧ (d4 = 0) ∧ (d8 = 0)) with | true -> () | false -> fail (bug m "chain ndef != 0"));
+    check_all_ready m (ref ns2) 0 nn;
+    check_all_ready m (ref ns4) 0 nn;
+    check_all_ready m (ref ns8) 0 nn;
+    check_same_words m (ref ns2) (ref ns4) 0 nn;
+    check_same_words m (ref ns2) (ref ns8) 0 nn;
+    let c8 := canon_id (ref ns8) 2048;
+    check_dups_same m (ref ns8) c8 2049 nn
+  )
+
+let test_adversarial : mut ram -> () / alloc, async, state, sync, diverge, fail escape :=
+  | m -> (
+    let ns : vec u32 := mut (vec.empty ());
+    let ctab : vec u64 := mut (vec.empty ());
+    push_node ns t_bvar 0 0 0;           // ie 0 (row 0): valid leaf
+    push_node ns t_app 6 0 0;            // ie 1 (row 3): forward ref to ie 2 (cycle with ie 2!)
+    push_node ns t_app 3 0 0;            // ie 2 (row 6): cycle back to ie 1!
+    push_node ns t_app 9 0 0;            // ie 3 (row 9): self-cycle!
+    push_node ns t_app 999999 0 0;       // ie 4 (row 12): out-of-bounds child ID!
+    push_node ns t_app 12 0 0;           // ie 5 (row 15): depends on invalid ie 4!
+    let (_, ndef) := par_finish_nodes ns ctab 6 1024 4;
+    // Must terminate cleanly without looping and defer the 5 bad rows!
+    (match 0 < ndef with | true -> () | false -> fail (bug m "adversarial should defer bad rows"));
+    // Valid leaf ie 0 must still be ready; bad rows ie 1..5 must NOT have f_ready set!
+    (match get_w (ref ns) 0 & f_ready with | 0 -> fail (bug m "valid leaf not ready") | _ -> ());
+    (match get_w (ref ns) 1 & f_ready with | 0 -> () | _ -> fail (bug m "cycle row marked ready"));
+    (match get_w (ref ns) 3 & f_ready with | 0 -> () | _ -> fail (bug m "self-cycle row marked ready"));
+    (match get_w (ref ns) 4 & f_ready with | 0 -> () | _ -> fail (bug m "oob row marked ready"))
+  )
+
+let run : mut ram -> () / alloc, async, state, sync, diverge, fail escape, log :=
+  | m -> (
+    test_concentrated m 2;
+    test_concentrated m 8;
+    test_chain_and_determinism m;
+    test_adversarial m;
+    println "par_finish_test: ok"
+  )
+
+let main : () -> exit / io, alloc, async, state, sync, diverge, log :=
+  | () -> match with attempt (ram_new ()) with
+    | ok fresh -> (
+      let m := mut fresh;
+      match with attempt (run m) with
+        | ok _ -> success
+        | err e -> (println "FAILED"; println (failure_text e); let _ := write_error (vec.view m.e); failure 1)
+    )
+    | err _ -> failure 2
