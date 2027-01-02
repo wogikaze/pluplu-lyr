@@ -96,10 +96,7 @@ let eval_call_lams_s : ref (slice u32) -> u32 -> u32 -> u32 -> u32 -> (u32, u32)
 
 let {pub} ro_eval_call_lams : ref ram -> u32 -> u32 -> u32 -> u32 -> (u32, u32) / diverge :=
   | m tag b0 n k -> match m.shared with
-    | true -> (
-      let ro := arc.view (ref m.ro);
-      eval_call_lams_s (vec.view (ref ro.nodes)) tag b0 n k
-    )
+    | true -> eval_call_lams_s (vec.view (ref (arc.view (ref m.ro)).nodes)) tag b0 n k
     | false -> eval_call_lams_s (vec.view (ref m.nodes)) tag b0 n k
 
 let {pub} row_get_w : mut ram -> u32 -> u32 :=

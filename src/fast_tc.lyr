@@ -1420,10 +1420,7 @@ let fast_tc1_spine_count_s : ref (slice u32) -> u32 -> u32 -> (u32, u32) / diver
 
 let fast_tc1_spine_count : mut ram -> u32 -> u32 -> (u32, u32) / diverge :=
   | m n fn -> match m.shared with
-    | true -> (
-      let ro := arc.view (ref m.ro);
-      fast_tc1_spine_count_s (vec.view (ref ro.nodes)) n fn
-    )
+    | true -> fast_tc1_spine_count_s (vec.view (ref (arc.view (ref m.ro)).nodes)) n fn
     | false -> fast_tc1_spine_count_s (vec.view m.nodes) n fn
 
 // for (u32 r = row; k < n; r = G.nodes[r].a) ar[k++] = G.nodes[r].b;
@@ -1450,10 +1447,7 @@ let fast_tc1_spine_all_v : ref (slice u32) -> mut (vec u32) -> u32 -> u32 -> u32
 
 let fast_tc1_spine_all : mut ram -> u32 -> u32 -> u32 -> u32 -> () / state, diverge :=
   | m ar r _ n when (n ≤ ar) ∧ (ar ≤ vec.len m.fk_frame) -> match m.shared with
-    | true -> (
-      let ro := arc.view (ref m.ro);
-      fast_tc1_spine_all_v (vec.view (ref ro.nodes)) m.fk_frame ar r n
-    )
+    | true -> fast_tc1_spine_all_v (vec.view (ref (arc.view (ref m.ro)).nodes)) m.fk_frame ar r n
     | false -> fast_tc1_spine_all_v (vec.view m.nodes) m.fk_frame ar r n
   | m ar r k n -> match k < n with
     | false -> ()

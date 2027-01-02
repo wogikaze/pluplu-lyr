@@ -2064,10 +2064,7 @@ let cm_force_row : mut ram -> mut cmach -> u32 -> u32 -> u32 -> u64 / alloc, sta
       let b0 := match rem < f64 with | true -> u32 (rem & 0xffffffff) | false -> cm.fuel;
       let (st, rx, rce, rc0, rsp, rb) :=
         (match m.shared with
-          | true -> (
-            let ro := arc.view (ref m.ro);
-            cm_force_row_vecs (ref ro.nodes) cm.h0 cm.stk cm.cl (ref cm.decls) x0 ce0 base cm.c0 cm.sp b0
-          )
+          | true -> cm_force_row_vecs (ref (arc.view (ref m.ro)).nodes) cm.h0 cm.stk cm.cl (ref cm.decls) x0 ce0 base cm.c0 cm.sp b0
           | false -> cm_force_row_vecs (ref m.nodes) cm.h0 cm.stk cm.cl (ref cm.decls) x0 ce0 base cm.c0 cm.sp b0);
       let used := b0 - rb;
       cm.steps := cm.steps + u64 used;

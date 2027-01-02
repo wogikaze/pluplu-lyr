@@ -1476,10 +1476,7 @@ let apply_to : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 / alloc,
     let (row1, k) := match n with
       | 1 -> (b0, u32 1)
       | _ -> match m.shared with
-        | true -> (
-          let ro := arc.view (ref m.ro);
-          apply_binders_s (vec.view (ref ro.nodes)) b0 1 n
-        )
+        | true -> apply_binders_s (vec.view (ref (arc.view (ref m.ro)).nodes)) b0 1 n
         | false -> apply_binders_s (vec.view m.nodes) b0 1 n;
     let (rw, aa, ab) := row_get_wab m row1;
     apply_to_body m self f w w0 as_ n k row1 rw aa ab
