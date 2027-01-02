@@ -3,13 +3,13 @@ let env.core.num.(u64)
 
 // ExportRec  (implicit.cpp:15)
 let {pub} exportrec_sizeof : u64 := 48
-let {pub} exportrec_s : u64 := 0    // RStore*, 8
-let {pub} exportrec_rows : u64 := 8    // Vec<unsigned int>, 16
-let {pub} exportrec_levels : u64 := 24    // Vec<unsigned int>, 16
-let {pub} exportrec_nnodes : u64 := 40    // u32, 4
-let {pub} exportrec_nlevels : u64 := 44    // u32, 4
+let {pub} exportrec_s : u64 := 0
+let {pub} exportrec_rows : u64 := 8
+let {pub} exportrec_levels : u64 := 24
+let {pub} exportrec_nnodes : u64 := 40
+let {pub} exportrec_nlevels : u64 := 44
 
 // Missing  (implicit.cpp:131)
 let {pub} missing_sizeof : u64 := 8
-let {pub} missing_task : u64 := 0    // u32, 4
-let {pub} missing_name : u64 := 4    // u32, 4
+let {pub} missing_task : u64 := 0
+let {pub} missing_name : u64 := 4

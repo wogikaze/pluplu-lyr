@@ -2,13 +2,13 @@
 // Written by scripts/consts.py. Do not change by hand.
 let env.core.num.(u32)
 
-let {pub} rstore_many : u32 := 8192    // RStore::MANY (ref.h:71)
-let {pub} rstore_all : u32 := 0xffffff0    // RStore::ALL (ref.h:72)
-let {pub} local_task : u32 := 0xfffffffe    // LOCAL_TASK (ref.h:220)
-let {pub} l_false : u32 := 0    // L_FALSE (ref.h:240)
-let {pub} l_true : u32 := 1    // L_TRUE (ref.h:240)
-let {pub} l_undef : u32 := 2    // L_UNDEF (ref.h:240)
-let {pub} ref_h_st_continue : u32 := 0    // ST_CONTINUE (ref.h:373)
-let {pub} ref_h_st_diff : u32 := 3    // ST_DIFF (ref.h:373)
-let {pub} ref_h_st_equal : u32 := 2    // ST_EQUAL (ref.h:373)
-let {pub} ref_h_st_unknown : u32 := 1    // ST_UNKNOWN (ref.h:373)
+let {pub} rstore_many : u32 := 8192
+let {pub} rstore_all : u32 := 0xffffff0
+let {pub} local_task : u32 := 0xfffffffe
+let {pub} l_false : u32 := 0
+let {pub} l_true : u32 := 1
+let {pub} l_undef : u32 := 2
+let {pub} ref_h_st_continue : u32 := 0
+let {pub} ref_h_st_diff : u32 := 3
+let {pub} ref_h_st_equal : u32 := 2
+let {pub} ref_h_st_unknown : u32 := 1

@@ -2,9 +2,9 @@
 // Written by scripts/consts.py. Do not change by hand.
 let env.core.num.(u32, u64)
 
-let {pub} pool_least : u64 := 0x40000    // Pool::LEAST (base.cpp:61)
-let {pub} pool_most : u64 := 0x1000000    // Pool::MOST (base.cpp:61)
-let {pub} pool_capacity : u64 := 0x400000000    // Pool::ROOM (base.cpp:61)
-let {pub} pool_unit : u64 := 0x10000    // Pool::UNIT (base.cpp:61)
-let {pub} pool_sizes : u32 := 25    // Pool::SIZES (base.cpp:62)
-let {pub} large_enough : u64 := 0x400000    // LARGE_ENOUGH (base.cpp:216)
+let {pub} pool_least : u64 := 0x40000
+let {pub} pool_most : u64 := 0x1000000
+let {pub} pool_capacity : u64 := 0x400000000
+let {pub} pool_unit : u64 := 0x10000
+let {pub} pool_sizes : u32 := 25
+let {pub} large_enough : u64 := 0x400000

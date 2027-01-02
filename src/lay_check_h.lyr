@@ -3,7 +3,7 @@ let env.core.num.(u64)
 
 // CheckOptions  (check.h:5)
 let {pub} checkoptions_sizeof : u64 := 24
-let {pub} checkoptions_threads : u64 := 0    // int, 4
-let {pub} checkoptions_verbose : u64 := 4    // bool, 1
-let {pub} checkoptions_stack_bytes : u64 := 8    // size_t, 8
-let {pub} checkoptions_only : u64 := 16    // const char*, 8
+let {pub} checkoptions_threads : u64 := 0
+let {pub} checkoptions_verbose : u64 := 4
+let {pub} checkoptions_stack_bytes : u64 := 8
+let {pub} checkoptions_only : u64 := 16

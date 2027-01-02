@@ -3,42 +3,42 @@ let env.core.num.(u64)
 
 // KernelError  (level.h:11)
 let {pub} kernelerror_sizeof : u64 := 8
-let {pub} kernelerror_msg : u64 := 0    // const char*, 8
+let {pub} kernelerror_msg : u64 := 0
 
 // Names  (level.h:19)
 let {pub} names_sizeof : u64 := 48
-let {pub} names_loc : u64 := 0    // Vec<NameEnt>, 16
-let {pub} names_tab : u64 := 16    // Vec<unsigned int>, 16
-let {pub} names_mask : u64 := 32    // u32, 4
-let {pub} names_arena : u64 := 40    // Arena*, 8
+let {pub} names_loc : u64 := 0
+let {pub} names_tab : u64 := 16
+let {pub} names_mask : u64 := 32
+let {pub} names_arena : u64 := 40
 
 // LEnt  (level.h:55)
 let {pub} lent_sizeof : u64 := 16
-let {pub} lent_kind : u64 := 0    // u32, 4
-let {pub} lent_a : u64 := 4    // u32, 4
-let {pub} lent_b : u64 := 8    // u32, 4
-let {pub} lent_info : u64 := 12    // u32, 4
+let {pub} lent_kind : u64 := 0
+let {pub} lent_a : u64 := 4
+let {pub} lent_b : u64 := 8
+let {pub} lent_info : u64 := 12
 
 // Levels  (level.h:61)
 let {pub} levels_sizeof : u64 := 2208
-let {pub} levels_v : u64 := 0    // Vec<LEnt>, 16
-let {pub} levels_tab : u64 := 16    // Vec<unsigned int>, 16
-let {pub} levels_mask : u64 := 32    // u32, 4
-let {pub} levels_names : u64 := 40    // Names*, 8
-let {pub} levels_imp : u64 := 48    // u32*, 8
-let {pub} levels_imp_touched : u64 := 56    // Vec<unsigned int>, 16
-let {pub} levels_norm : u64 := 72    // Vec<unsigned int>, 16
-let {pub} levels_answers : u64 := 88    // Levels::Answer[256], 2048
-let {pub} levels_sub_gen : u64 := 2136    // Vec<unsigned int>, 16
-let {pub} levels_sub_val : u64 := 2152    // Vec<unsigned int>, 16
-let {pub} levels_gen : u64 := 2168    // u32, 4
-let {pub} levels_sub_names : u64 := 2176    // const u32*, 8
-let {pub} levels_sub_vals : u64 := 2184    // const Lv*, 8
-let {pub} levels_sub_n : u64 := 2192    // u32, 4
-let {pub} levels_zero : u64 := 2196    // Lv, 4
-let {pub} levels_one : u64 := 2200    // Lv, 4
+let {pub} levels_v : u64 := 0
+let {pub} levels_tab : u64 := 16
+let {pub} levels_mask : u64 := 32
+let {pub} levels_names : u64 := 40
+let {pub} levels_imp : u64 := 48
+let {pub} levels_imp_touched : u64 := 56
+let {pub} levels_norm : u64 := 72
+let {pub} levels_answers : u64 := 88
+let {pub} levels_sub_gen : u64 := 2136
+let {pub} levels_sub_val : u64 := 2152
+let {pub} levels_gen : u64 := 2168
+let {pub} levels_sub_names : u64 := 2176
+let {pub} levels_sub_vals : u64 := 2184
+let {pub} levels_sub_n : u64 := 2192
+let {pub} levels_zero : u64 := 2196
+let {pub} levels_one : u64 := 2200
 
 // Levels::Answer  (level.h:71)
 let {pub} levelsanswer_sizeof : u64 := 8
-let {pub} levelsanswer_a : u64 := 0    // Lv, 4
-let {pub} levelsanswer_b : u64 := 4    // u32, 4
+let {pub} levelsanswer_a : u64 := 0
+let {pub} levelsanswer_b : u64 := 4

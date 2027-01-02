@@ -32,17 +32,17 @@ let {pub} genmap_count : u64 := 12
 let {pub} genmap_gen : u64 := 16
 let {pub} genmapslot_sizeof : u64 := 16
 let {pub} genmapslot_k : u64 := 0
-let {pub} genmapslot_gen : u64 := 8    // u32, 4
-let {pub} genmapslot_v : u64 := 12    // u32, 4
+let {pub} genmapslot_gen : u64 := 8
+let {pub} genmapslot_v : u64 := 12
 
 // IdTable  (base.h:325)
 let {pub} idtable_sizeof : u64 := 24
-let {pub} idtable_t : u64 := 0    // IdTable::Slot*, 8
-let {pub} idtable_mask : u64 := 8    // u32, 4
-let {pub} idtable_count : u64 := 12    // u32, 4
-let {pub} idtable_gen : u64 := 16    // u32, 4
+let {pub} idtable_t : u64 := 0
+let {pub} idtable_mask : u64 := 8
+let {pub} idtable_count : u64 := 12
+let {pub} idtable_gen : u64 := 16
 
 // IdTable::Slot  (base.h:326)
 let {pub} idtableslot_sizeof : u64 := 8
-let {pub} idtableslot_gen : u64 := 0    // u32, 4
-let {pub} idtableslot_v : u64 := 4    // u32, 4
+let {pub} idtableslot_gen : u64 := 0
+let {pub} idtableslot_v : u64 := 4

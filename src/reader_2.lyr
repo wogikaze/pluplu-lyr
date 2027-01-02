@@ -1401,9 +1401,19 @@ let {pub} make_name_index : mut ram -> u64 -> () / alloc, state, diverge, fail e
   | m n -> (
     let want := (n + 128) * 2 + 16;   // the well-known names may come on top
     let cap := make_name_index_cap m want 64;
-    name_idx_alloc m (u32 (cap & 0xffffffff));
-    st64 m (gv_g + store_name_index) 1;
-    st32 m (gv_g + store_name_index_mask) (u32 ((cap - 1) & 0xffffffff))
+    let pre := m.fk_hidden_n_v;
+    match (0 < pre) ∧ (cap ≤ u64 pre) ∧ decide_bool (vec.len m.name_idx = pre) with
+      | true -> (
+        st64 m (gv_g + store_name_index) 1;
+        st32 m (gv_g + store_name_index_mask) (pre - 1)
+      )
+      | false -> (
+        m.fk_hidden_n_v := 0;
+        vec.truncate 0 m.fk_gm_o;
+        name_idx_alloc m (u32 (cap & 0xffffffff));
+        st64 m (gv_g + store_name_index) 1;
+        st32 m (gv_g + store_name_index_mask) (u32 ((cap - 1) & 0xffffffff))
+      )
   )
 
 let wk_room : u32 := 63

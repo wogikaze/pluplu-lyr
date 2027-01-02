@@ -2,5 +2,5 @@
 // Written by scripts/consts.py. Do not change by hand.
 let env.core.num.(u64)
 
-let {pub} karatsuba : u64 := 28    // KARATSUBA (bignum.cpp:121)
-let {pub} ten19 : u64 := 0x8ac7230489e80000    // TEN19 (bignum.cpp:406)
+let {pub} karatsuba : u64 := 28
+let {pub} ten19 : u64 := 0x8ac7230489e80000

@@ -1,18 +1,18 @@
 // Constants of pluplu's wk.h, with the values that g++ gives them.
 let env.core.num.(u32)
 
-let {pub} wki_bool_false : u32 := 19    // WKI_Bool_false (wk.h:28)
-let {pub} wki_bool_true : u32 := 18    // WKI_Bool_true (wk.h:28)
-let {pub} wki_bytearray : u32 := 21    // WKI_ByteArray (wk.h:28)
-let {pub} wki_count : u32 := 62    // WKI_COUNT (wk.h:28)
-let {pub} wki_char : u32 := 47    // WKI_Char (wk.h:28)
-let {pub} wki_char_ofnat : u32 := 48    // WKI_Char_ofNat (wk.h:28)
-let {pub} wki_nat : u32 := 0    // WKI_Nat (wk.h:28)
-let {pub} wki_nat_add : u32 := 3    // WKI_Nat_add (wk.h:28)
-let {pub} wki_nat_succ : u32 := 2    // WKI_Nat_succ (wk.h:28)
-let {pub} wki_nat_zero : u32 := 1    // WKI_Nat_zero (wk.h:28)
-let {pub} wki_string : u32 := 20    // WKI_String (wk.h:28)
-let {pub} wki_string_oflist : u32 := 46    // WKI_String_ofList (wk.h:28)
-let {pub} wki_uint8 : u32 := 27    // WKI_UInt8 (wk.h:28)
-let {pub} wki_uint8_ofnat : u32 := 28    // WKI_UInt8_ofNat (wk.h:28)
-let {pub} wki_dontcare : u32 := 38    // WKI_dontcare (wk.h:28)
+let {pub} wki_bool_false : u32 := 19
+let {pub} wki_bool_true : u32 := 18
+let {pub} wki_bytearray : u32 := 21
+let {pub} wki_count : u32 := 62
+let {pub} wki_char : u32 := 47
+let {pub} wki_char_ofnat : u32 := 48
+let {pub} wki_nat : u32 := 0
+let {pub} wki_nat_add : u32 := 3
+let {pub} wki_nat_succ : u32 := 2
+let {pub} wki_nat_zero : u32 := 1
+let {pub} wki_string : u32 := 20
+let {pub} wki_string_oflist : u32 := 46
+let {pub} wki_uint8 : u32 := 27
+let {pub} wki_uint8_ofnat : u32 := 28
+let {pub} wki_dontcare : u32 := 38

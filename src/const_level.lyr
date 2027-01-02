@@ -2,4 +2,4 @@
 // Written by scripts/consts.py. Do not change by hand.
 let env.core.num.(u32)
 
-let {pub} max_depth : u32 := 0xffffff    // MAX_DEPTH (level.cpp:181)
+let {pub} max_depth : u32 := 0xffffff

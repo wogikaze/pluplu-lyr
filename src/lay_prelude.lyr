@@ -3,14 +3,14 @@ let env.core.num.(u64)
 
 // Pin  (prelude.cpp:602)
 let {pub} pin_sizeof : u64 := 24
-let {pub} pin_name : u64 := 0    // const char*, 8
-let {pub} pin_hex : u64 := 8    // const char*, 8
-let {pub} pin_release : u64 := 16    // const char*, 8
+let {pub} pin_name : u64 := 0
+let {pub} pin_hex : u64 := 8
+let {pub} pin_release : u64 := 16
 
 // Equations  (prelude.cpp:667)
 let {pub} equations_sizeof : u64 := 3752
-let {pub} equations_k : u64 := 0    // RK, 3736
-let {pub} equations_x : u64 := 3736    // E, 4
-let {pub} equations_y : u64 := 3740    // E, 4
-let {pub} equations_zero : u64 := 3744    // E, 4
-let {pub} equations_succ : u64 := 3748    // E, 4
+let {pub} equations_k : u64 := 0
+let {pub} equations_x : u64 := 3736
+let {pub} equations_y : u64 := 3740
+let {pub} equations_zero : u64 := 3744
+let {pub} equations_succ : u64 := 3748

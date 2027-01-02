@@ -2,8 +2,8 @@
 // Written by scripts/consts.py. Do not change by hand.
 let env.core.num.(u32, u64)
 
-let {pub} nat_max_size : u64 := 0x8000000    // NAT_MAX_SIZE (fast_tc.cpp:19)
-let {pub} max_fields : u32 := 0x100000    // MAX_FIELDS (fast_tc.cpp:21)
-let {pub} whnf_slack : u64 := 4096    // WHNF_SLACK (fast_tc.cpp:25)
-let {pub} whnf_wait : u64 := 8192    // WHNF_WAIT (fast_tc.cpp:25)
-let {pub} args_inline : u32 := 24    // ARGS_INLINE (fast_tc.cpp:447)
+let {pub} nat_max_size : u64 := 0x8000000
+let {pub} max_fields : u32 := 0x100000
+let {pub} whnf_slack : u64 := 4096
+let {pub} whnf_wait : u64 := 8192
+let {pub} args_inline : u32 := 24

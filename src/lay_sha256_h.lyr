@@ -3,7 +3,7 @@ let env.core.num.(u64)
 
 // Sha256  (sha256.h:5)
 let {pub} sha256_sizeof : u64 := 112
-let {pub} sha256_h : u64 := 0    // u32[8], 32
-let {pub} sha256_buf : u64 := 32    // u8[64], 64
-let {pub} sha256_total : u64 := 96    // u64, 8
-let {pub} sha256_fill : u64 := 104    // u32, 4
+let {pub} sha256_h : u64 := 0
+let {pub} sha256_buf : u64 := 32
+let {pub} sha256_total : u64 := 96
+let {pub} sha256_fill : u64 := 104

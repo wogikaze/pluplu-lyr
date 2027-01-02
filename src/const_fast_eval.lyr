@@ -2,8 +2,8 @@
 // Written by scripts/consts.py. Do not change by hand.
 let env.core.num.(u32, u64)
 
-let {pub} large_units : u32 := 0x40000    // LARGE_UNITS (fast_eval.cpp:75)
-let {pub} value_bytes : u64 := 0x40000000    // VALUE_BYTES (fast_eval.cpp:76)
-let {pub} line_bytes : u64 := 0x10000000    // LINE_BYTES (fast_eval.cpp:77)
-let {pub} block_bytes : u64 := 0x8000000    // BLOCK_BYTES (fast_eval.cpp:78)
-let {pub} app_inline : u32 := 22    // APP_INLINE (fast_eval.cpp:370)
+let {pub} large_units : u32 := 0x40000
+let {pub} value_bytes : u64 := 0x40000000
+let {pub} line_bytes : u64 := 0x10000000
+let {pub} block_bytes : u64 := 0x8000000
+let {pub} app_inline : u32 := 22

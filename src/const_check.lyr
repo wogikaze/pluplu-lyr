@@ -2,24 +2,24 @@
 // Written by scripts/consts.py. Do not change by hand.
 let env.core.num.(f64, u8, u32, u64)
 
-let {pub} r_accept : u8 := 1    // R_ACCEPT (check.cpp:103)
-let {pub} r_decline : u8 := 4    // R_DECLINE (check.cpp:103)
-let {pub} r_gave_up : u8 := 2    // R_GAVE_UP (check.cpp:103)
-let {pub} r_none : u8 := 0    // R_NONE (check.cpp:103)
-let {pub} r_reject : u8 := 3    // R_REJECT (check.cpp:103)
-let {pub} r_skip : u8 := 5    // R_SKIP (check.cpp:103)
-let {pub} alone_rows : u32 := 8192    // ALONE_ROWS (check.cpp:128)
-let {pub} alone_seconds : f64 := 0.002    // ALONE_SECONDS (check.cpp:129)
-let {pub} alone_steps : u64 := 8192    // ALONE_STEPS (check.cpp:130)
-let {pub} large_rows_ : u32 := 16384    // LARGE_ROWS (check.cpp:429)
-let {pub} small_file_ : u32 := 0x10000    // SMALL_FILE (check.cpp:436)
-let {pub} ahead_rows : u32 := 512    // AHEAD_ROWS (check.cpp:548)
-let {pub} early_not_yet : u32 := 0    // EARLY_NOT_YET (check.cpp:752)
-let {pub} early_on : u32 := 2    // EARLY_ON (check.cpp:752)
-let {pub} early_soon : u32 := 1    // EARLY_SOON (check.cpp:752)
-let {pub} early_steps : u64 := 0x20000    // EARLY_STEPS (check.cpp:760)
-let {pub} least_steps : u64 := 0x40000    // LEAST_STEPS (check.cpp:767)
-let {pub} steps_a_chunk : u64 := 8192    // STEPS_A_CHUNK (check.cpp:767)
-let {pub} most_put_off : u32 := 4096    // MOST_PUT_OFF (check.cpp:768)
-let {pub} early_fuel : u64 := 0x100000    // EARLY_FUEL (check.cpp:810)
-let {pub} early_nodes : u32 := 0x100000    // EARLY_NODES (check.cpp:811)
+let {pub} r_accept : u8 := 1
+let {pub} r_decline : u8 := 4
+let {pub} r_gave_up : u8 := 2
+let {pub} r_none : u8 := 0
+let {pub} r_reject : u8 := 3
+let {pub} r_skip : u8 := 5
+let {pub} alone_rows : u32 := 8192
+let {pub} alone_seconds : f64 := 0.002
+let {pub} alone_steps : u64 := 8192
+let {pub} large_rows_ : u32 := 16384
+let {pub} small_file_ : u32 := 0x10000
+let {pub} ahead_rows : u32 := 512
+let {pub} early_not_yet : u32 := 0
+let {pub} early_on : u32 := 2
+let {pub} early_soon : u32 := 1
+let {pub} early_steps : u64 := 0x20000
+let {pub} least_steps : u64 := 0x40000
+let {pub} steps_a_chunk : u64 := 8192
+let {pub} most_put_off : u32 := 4096
+let {pub} early_fuel : u64 := 0x100000
+let {pub} early_nodes : u32 := 0x100000

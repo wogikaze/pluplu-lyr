@@ -3,96 +3,96 @@ let env.core.num.(u64)
 
 // Node  (store.h:51)
 let {pub} node_sizeof : u64 := 16
-let {pub} node_w : u64 := 0    // u32, 4
-let {pub} node_a : u64 := 4    // u32, 4
-let {pub} node_b : u64 := 8    // u32, 4
-let {pub} node_c : u64 := 12    // u32, 4
+let {pub} node_w : u64 := 0
+let {pub} node_a : u64 := 4
+let {pub} node_b : u64 := 8
+let {pub} node_c : u64 := 12
 
 // Row  (store.h:60)
 let {pub} row_sizeof : u64 := 24
-let {pub} row_w : u64 := 0    // u32, 4
-let {pub} row_a : u64 := 4    // u32, 4
-let {pub} row_b : u64 := 8    // u32, 4
-let {pub} row_c : u64 := 12    // u32, 4
-let {pub} row_hi : u64 := 16    // u32, 4
-let {pub} row_rep : u64 := 20    // u32, 4
+let {pub} row_w : u64 := 0
+let {pub} row_a : u64 := 4
+let {pub} row_b : u64 := 8
+let {pub} row_c : u64 := 12
+let {pub} row_hi : u64 := 16
+let {pub} row_rep : u64 := 20
 
 // NameEnt  (store.h:86)
 let {pub} nameent_sizeof : u64 := 16
-let {pub} nameent_pre : u64 := 0    // u32, 4
-let {pub} nameent_len_kind : u64 := 4    // u32, 4
-let {pub} nameent_num : u64 := 8    // u64, 8
-let {pub} nameent_str : u64 := 8    // const u8*, 8
+let {pub} nameent_pre : u64 := 0
+let {pub} nameent_len_kind : u64 := 4
+let {pub} nameent_num : u64 := 8
+let {pub} nameent_str : u64 := 8
 
 // LevelEnt  (store.h:98)
 let {pub} levelent_sizeof : u64 := 12
-let {pub} levelent_kind : u64 := 0    // u32, 4
-let {pub} levelent_a : u64 := 4    // u32, 4
-let {pub} levelent_b : u64 := 8    // u32, 4
+let {pub} levelent_kind : u64 := 0
+let {pub} levelent_a : u64 := 4
+let {pub} levelent_b : u64 := 8
 
 // Decl  (store.h:119)
 let {pub} decl_sizeof : u64 := 64
-let {pub} decl_name : u64 := 0    // u32, 4
-let {pub} decl_type : u64 := 4    // u32, 4
-let {pub} decl_value : u64 := 8    // u32, 4
-let {pub} decl_nlp : u64 := 12    // u32, 4
-let {pub} decl_lps : u64 := 16    // const u32*, 8
-let {pub} decl_kind : u64 := 24    // u8, 1
-let {pub} decl_safety : u64 := 25    // u8, 1
-let {pub} decl_hint : u64 := 26    // u8, 1
-let {pub} decl_flags : u64 := 27    // u8, 1
-let {pub} decl_height : u64 := 28    // u32, 4
-let {pub} decl_task : u64 := 32    // u32, 4
-let {pub} decl_n1 : u64 := 36    // u32, 4
-let {pub} decl_n2 : u64 := 40    // u32, 4
-let {pub} decl_n3 : u64 := 44    // u32, 4
-let {pub} decl_n4 : u64 := 48    // u32, 4
-let {pub} decl_ext : u64 := 56    // const u32*, 8
+let {pub} decl_name : u64 := 0
+let {pub} decl_type : u64 := 4
+let {pub} decl_value : u64 := 8
+let {pub} decl_nlp : u64 := 12
+let {pub} decl_lps : u64 := 16
+let {pub} decl_kind : u64 := 24
+let {pub} decl_safety : u64 := 25
+let {pub} decl_hint : u64 := 26
+let {pub} decl_flags : u64 := 27
+let {pub} decl_height : u64 := 28
+let {pub} decl_task : u64 := 32
+let {pub} decl_n1 : u64 := 36
+let {pub} decl_n2 : u64 := 40
+let {pub} decl_n3 : u64 := 44
+let {pub} decl_n4 : u64 := 48
+let {pub} decl_ext : u64 := 56
 
 // Task  (store.h:153)
 let {pub} task_sizeof : u64 := 28
-let {pub} task_first : u64 := 0    // u32, 4
-let {pub} task_ntypes : u64 := 4    // u32, 4
-let {pub} task_nctors : u64 := 8    // u32, 4
-let {pub} task_nrecs : u64 := 12    // u32, 4
-let {pub} task_rows_end : u64 := 16    // u32, 4
-let {pub} task_kind : u64 := 20    // u8, 1
-let {pub} task_careful : u64 := 21    // u8, 1
-let {pub} task_large : u64 := 22    // u8, 1
-let {pub} task_begun : u64 := 23    // u8, 1
-let {pub} task_early : u64 := 24    // u8, 1
+let {pub} task_first : u64 := 0
+let {pub} task_ntypes : u64 := 4
+let {pub} task_nctors : u64 := 8
+let {pub} task_nrecs : u64 := 12
+let {pub} task_rows_end : u64 := 16
+let {pub} task_kind : u64 := 20
+let {pub} task_careful : u64 := 21
+let {pub} task_large : u64 := 22
+let {pub} task_begun : u64 := 23
+let {pub} task_early : u64 := 24
 
 let {pub} rows_p : u64 := 0
 
 // Store  (store.h:199)
 let {pub} store_nodes : u64 := 0
-let {pub} store_nnodes : u64 := 8    // u32, 4
-let {pub} store_node_cap : u64 := 12    // u32, 4
-let {pub} store_names : u64 := 16    // NameEnt*, 8
-let {pub} store_nnames : u64 := 24    // u32, 4
-let {pub} store_name_cap : u64 := 28    // u32, 4
-let {pub} store_levels : u64 := 32    // LevelEnt*, 8
-let {pub} store_nlevels : u64 := 40    // u32, 4
-let {pub} store_level_cap : u64 := 44    // u32, 4
-let {pub} store_level_flags : u64 := 48    // u8*, 8
-let {pub} store_decls : u64 := 56    // Decl*, 8
-let {pub} store_ndecls : u64 := 64    // u32, 4
-let {pub} store_tasks : u64 := 72    // Task*, 8
-let {pub} store_ntasks : u64 := 80    // u32, 4
-let {pub} store_bare_blocks : u64 := 84    // bool, 1
-let {pub} store_has_quot : u64 := 85    // std::atomic<bool>, 1
-let {pub} store_decl_cap : u64 := 88    // u32, 4
-let {pub} store_decl_of_name : u64 := 96    // u32*, 8
-let {pub} store_format : u64 := 104    // int, 4
-let {pub} store_dup_names : u64 := 108    // bool, 1
-let {pub} store_name_index : u64 := 112    // u64*, 8
-let {pub} store_name_index_mask : u64 := 120    // u32, 4
-let {pub} store_lets : u64 := 128    // u64*, 8
-let {pub} store_nlets : u64 := 136    // u32, 4
-let {pub} store_crefs : u64 := 144    // u64*, 8
-let {pub} store_ncrefs : u64 := 152    // u64, 8
-let {pub} store_file_size : u64 := 160    // u64, 8
-let {pub} store_nlines : u64 := 168    // u64, 8
+let {pub} store_nnodes : u64 := 8
+let {pub} store_node_cap : u64 := 12
+let {pub} store_names : u64 := 16
+let {pub} store_nnames : u64 := 24
+let {pub} store_name_cap : u64 := 28
+let {pub} store_levels : u64 := 32
+let {pub} store_nlevels : u64 := 40
+let {pub} store_level_cap : u64 := 44
+let {pub} store_level_flags : u64 := 48
+let {pub} store_decls : u64 := 56
+let {pub} store_ndecls : u64 := 64
+let {pub} store_tasks : u64 := 72
+let {pub} store_ntasks : u64 := 80
+let {pub} store_bare_blocks : u64 := 84
+let {pub} store_has_quot : u64 := 85
+let {pub} store_decl_cap : u64 := 88
+let {pub} store_decl_of_name : u64 := 96
+let {pub} store_format : u64 := 104
+let {pub} store_dup_names : u64 := 108
+let {pub} store_name_index : u64 := 112
+let {pub} store_name_index_mask : u64 := 120
+let {pub} store_lets : u64 := 128
+let {pub} store_nlets : u64 := 136
+let {pub} store_crefs : u64 := 144
+let {pub} store_ncrefs : u64 := 152
+let {pub} store_file_size : u64 := 160
+let {pub} store_nlines : u64 := 168
 
 // Meanwhile  (store.h:242)
 let {pub} meanwhile_run : u64 := 0
@@ -107,20 +107,20 @@ let {pub} memorycounts_reclaims : u64 := 24
 
 // Times  (store.h:263)
 let {pub} times_bytes : u64 := 0
-let {pub} times_from_disk : u64 := 8    // bool, 1
-let {pub} times_last_chunk : u64 := 16    // double, 8
-let {pub} times_read : u64 := 24    // double, 8
-let {pub} times_disk : u64 := 32    // double, 8
-let {pub} times_room : u64 := 40    // double, 8
-let {pub} times_parse : u64 := 48    // double, 8
-let {pub} times_lone : u64 := 56    // double, 8
-let {pub} times_clock : u64 := 64    // double, 8
-let {pub} times_early : u64 := 72    // u64, 8
-let {pub} times_at_first : u64 := 80    // MemoryCounts, 48
-let {pub} times_when_read : u64 := 128    // MemoryCounts, 48
-let {pub} times_free_at_first : u64 := 176    // u64, 8
-let {pub} times_ready_at_first : u64 := 184    // long int, 8
-let {pub} times_there : u64 := 192    // u32, 4
-let {pub} times_looks : u64 := 196    // u32, 4
-let {pub} times_rows : u64 := 200    // u64, 8
-let {pub} times_rows_large : u64 := 208    // u64, 8
+let {pub} times_from_disk : u64 := 8
+let {pub} times_last_chunk : u64 := 16
+let {pub} times_read : u64 := 24
+let {pub} times_disk : u64 := 32
+let {pub} times_room : u64 := 40
+let {pub} times_parse : u64 := 48
+let {pub} times_lone : u64 := 56
+let {pub} times_clock : u64 := 64
+let {pub} times_early : u64 := 72
+let {pub} times_at_first : u64 := 80
+let {pub} times_when_read : u64 := 128
+let {pub} times_free_at_first : u64 := 176
+let {pub} times_ready_at_first : u64 := 184
+let {pub} times_there : u64 := 192
+let {pub} times_looks : u64 := 196
+let {pub} times_rows : u64 := 200
+let {pub} times_rows_large : u64 := 208

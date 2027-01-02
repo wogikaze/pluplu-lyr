@@ -2,4 +2,4 @@
 // Written by scripts/consts.py. Do not change by hand.
 let env.core.num.(u32)
 
-let {pub} max_lbr : u32 := 0xfffff    // MAX_LBR (ref_term.cpp:5)
+let {pub} max_lbr : u32 := 0xfffff

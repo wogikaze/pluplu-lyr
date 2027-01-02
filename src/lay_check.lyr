@@ -3,72 +3,72 @@ let env.core.num.(u64)
 
 // WhyCount  (check.cpp:47)
 let {pub} whycount_sizeof : u64 := 24
-let {pub} whycount_why : u64 := 0    // const char*, 8
-let {pub} whycount_n : u64 := 8    // u64, 8
-let {pub} whycount_ns : u64 := 16    // u64, 8
+let {pub} whycount_why : u64 := 0
+let {pub} whycount_n : u64 := 8
+let {pub} whycount_ns : u64 := 16
 
 // WorkerState  (check.cpp:51)
 let {pub} workerstate_sizeof : u64 := 1824
-let {pub} workerstate_index : u64 := 0    // u32, 4
-let {pub} workerstate_at : u64 := 4    // u32, 4
-let {pub} workerstate_to : u64 := 8    // u32, 4
-let {pub} workerstate_early : u64 := 12    // bool, 1
-let {pub} workerstate_usual_steps : u64 := 16    // u64, 8
-let {pub} workerstate_early_n : u64 := 24    // u64, 8
-let {pub} workerstate_early_left : u64 := 32    // u64, 8
-let {pub} workerstate_early_blocks : u64 := 40    // u64, 8
-let {pub} workerstate_records : u64 := 48    // u64, 8
-let {pub} workerstate_record_sum : u64 := 56    // u64, 8
-let {pub} workerstate_k : u64 := 64    // RK*, 8
-let {pub} workerstate_f : u64 := 72    // FK*, 8
-let {pub} workerstate_ready : u64 := 80    // bool, 1
-let {pub} workerstate_kind_ns : u64 := 88    // u64[8], 64
-let {pub} workerstate_kind_n : u64 := 152    // u64[8], 64
-let {pub} workerstate_slowest_ns : u64 := 216    // u64, 8
-let {pub} workerstate_slowest_task : u64 := 224    // u32, 4
-let {pub} workerstate_why : u64 := 232    // WhyCount[64], 1536
-let {pub} workerstate_nwhy : u64 := 1768    // u32, 4
-let {pub} workerstate_gave_up_ns : u64 := 1776    // u64, 8
-let {pub} workerstate_retry_ns : u64 := 1784    // u64, 8
-let {pub} workerstate_ref_only_n : u64 := 1792    // u64, 8
-let {pub} workerstate_ref_only_ns : u64 := 1800    // u64, 8
-let {pub} workerstate_typed_n : u64 := 1808    // u64, 8
-let {pub} workerstate_typed_ns : u64 := 1816    // u64, 8
+let {pub} workerstate_index : u64 := 0
+let {pub} workerstate_at : u64 := 4
+let {pub} workerstate_to : u64 := 8
+let {pub} workerstate_early : u64 := 12
+let {pub} workerstate_usual_steps : u64 := 16
+let {pub} workerstate_early_n : u64 := 24
+let {pub} workerstate_early_left : u64 := 32
+let {pub} workerstate_early_blocks : u64 := 40
+let {pub} workerstate_records : u64 := 48
+let {pub} workerstate_record_sum : u64 := 56
+let {pub} workerstate_k : u64 := 64
+let {pub} workerstate_f : u64 := 72
+let {pub} workerstate_ready : u64 := 80
+let {pub} workerstate_kind_ns : u64 := 88
+let {pub} workerstate_kind_n : u64 := 152
+let {pub} workerstate_slowest_ns : u64 := 216
+let {pub} workerstate_slowest_task : u64 := 224
+let {pub} workerstate_why : u64 := 232
+let {pub} workerstate_nwhy : u64 := 1768
+let {pub} workerstate_gave_up_ns : u64 := 1776
+let {pub} workerstate_retry_ns : u64 := 1784
+let {pub} workerstate_ref_only_n : u64 := 1792
+let {pub} workerstate_ref_only_ns : u64 := 1800
+let {pub} workerstate_typed_n : u64 := 1808
+let {pub} workerstate_typed_ns : u64 := 1816
 
 // BothRow  (check.cpp:228)
 let {pub} bothrow_sizeof : u64 := 16
-let {pub} bothrow_fast : u64 := 0    // std::atomic<unsigned char>, 1
-let {pub} bothrow_ref : u64 := 1    // std::atomic<unsigned char>, 1
-let {pub} bothrow_msg : u64 := 8    // const char*, 8
+let {pub} bothrow_fast : u64 := 0
+let {pub} bothrow_ref : u64 := 1
+let {pub} bothrow_msg : u64 := 8
 
 // Fresh  (check.cpp:323)
 let {pub} fresh_sizeof : u64 := 16
-let {pub} fresh_task : u64 := 0    // u32, 4
-let {pub} fresh_fast : u64 := 4    // u8, 1
-let {pub} fresh_ref : u64 := 5    // u8, 1
-let {pub} fresh_msg : u64 := 8    // const char*, 8
+let {pub} fresh_task : u64 := 0
+let {pub} fresh_fast : u64 := 4
+let {pub} fresh_ref : u64 := 5
+let {pub} fresh_msg : u64 := 8
 
 // Start  (check.cpp:662)
 let {pub} start_sizeof : u64 := 16
-let {pub} start_run : u64 := 0    // function*, 8
-let {pub} start_arg : u64 := 8    // void*, 8
+let {pub} start_run : u64 := 0
+let {pub} start_arg : u64 := 8
 
 // Others  (check.cpp:692)
 let {pub} others_sizeof : u64 := 24
-let {pub} others_attr : u64 := 0    // const pthread_attr_t*, 8
-let {pub} others_ws : u64 := 8    // WorkerState*, 8
-let {pub} others_threads : u64 := 16    // int, 4
+let {pub} others_attr : u64 := 0
+let {pub} others_ws : u64 := 8
+let {pub} others_threads : u64 := 16
 
 // One  (check.cpp:936)
 let {pub} one_sizeof : u64 := 24
-let {pub} one_f : u64 := 0    // function*, 8
-let {pub} one_arg : u64 := 8    // void*, 8
-let {pub} one_t : u64 := 16    // u32, 4
+let {pub} one_f : u64 := 0
+let {pub} one_arg : u64 := 8
+let {pub} one_t : u64 := 16
 
 // First  (check.cpp:957)
 let {pub} first_sizeof : u64 := 32
-let {pub} first_threads : u64 := 0    // int, 4
-let {pub} first_ws : u64 := 8    // WorkerState*, 8
-let {pub} first_ready : u64 := 16    // bool, 1
-let {pub} first_searched : u64 := 17    // bool, 1
-let {pub} first_wrong : u64 := 24    // const char*, 8
+let {pub} first_threads : u64 := 0
+let {pub} first_ws : u64 := 8
+let {pub} first_ready : u64 := 16
+let {pub} first_searched : u64 := 17
+let {pub} first_wrong : u64 := 24

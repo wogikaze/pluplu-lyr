@@ -2,6 +2,6 @@
 // Written by scripts/consts.py. Do not change by hand.
 let env.core.num.(u32)
 
-let {pub} data : u32 := 2    // DATA (fast_info.cpp:19)
-let {pub} prop : u32 := 1    // PROP (fast_info.cpp:19)
-let {pub} unknown_ : u32 := 0    // UNKNOWN (fast_info.cpp:19)
+let {pub} data : u32 := 2
+let {pub} prop : u32 := 1
+let {pub} unknown_ : u32 := 0

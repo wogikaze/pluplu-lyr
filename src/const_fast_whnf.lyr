@@ -2,5 +2,5 @@
 // Written by scripts/consts.py. Do not change by hand.
 let env.core.num.(u32, u64)
 
-let {pub} fast_whnf_nat_max_size : u64 := 0x8000000    // NAT_MAX_SIZE (fast_whnf.cpp:7)
-let {pub} fast_whnf_max_fields : u32 := 0x100000    // MAX_FIELDS (fast_whnf.cpp:12)
+let {pub} fast_whnf_nat_max_size : u64 := 0x8000000
+let {pub} fast_whnf_max_fields : u32 := 0x100000

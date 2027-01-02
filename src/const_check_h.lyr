@@ -2,4 +2,4 @@
 // Written by scripts/consts.py. Do not change by hand.
 let env.core.num.(u32)
 
-let {pub} exit_disagree : u32 := 3    // EXIT_DISAGREE (check.h:13)
+let {pub} exit_disagree : u32 := 3

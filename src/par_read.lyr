@@ -14,6 +14,7 @@ let env.core.option.(none, some)
 let env.core.text.(bytes)
 let env.core.result.(err, ok)
 let env.core.simd.(simd)
+let env.core.sync.(acq_rel, acquire, atomic, relaxed)
 let env.core.task.(async, future, scope, spawn)
 let env.std.(vec)
 let env.alloc.vec.(reserve)
@@ -1056,6 +1057,208 @@ let sum_in : ref (vec par_slice_out) -> u32 -> u32 -> u32 -> u32 -> (u32, u32) /
     | _ when (i < n) ∧ (i < vec.len outs) -> sum_in outs (i + 1) n (ml + vec.len outs[i].in_meta) (wl + vec.len outs[i].in_words)
     | _ -> (ml, wl)
 
+let check_in_meta_one : ref (vec u64) -> u32 -> u32 -> bool -> u32 -> (bool, u32) / diverge :=
+  | src i n ok0 prev -> match true with
+    | _ when ok0 ∧ (i < 0xfffffffd) ∧ (i + 2 < n) ∧ (i + 2 < vec.len src) -> (
+      let id := u32 (src[i] & 0xffffffff);
+      match prev < id with
+        | true -> check_in_meta_one src (i + 3) n true id
+        | false -> (false, prev)
+    )
+    | _ -> (ok0, prev)
+
+let check_in_mono : ref (vec par_slice_out) -> u32 -> u32 -> bool -> u32 -> (bool, u32) / diverge :=
+  | outs i n ok0 prev -> match true with
+    | _ when ok0 ∧ (i < n) ∧ (i < vec.len outs) -> (
+      let (ok1, p1) := check_in_meta_one (ref outs[i].in_meta) 0 (vec.len outs[i].in_meta) ok0 prev;
+      check_in_mono outs (i + 1) n ok1 p1
+    )
+    | _ -> (ok0, prev)
+
+let next_pow2_64 : u64 -> u64 -> u64 / diverge :=
+  | want cap -> match cap < want with | true -> next_pow2_64 want (cap << 1) | false -> cap
+
+let fill_atab_64 : mut (vec (atomic u64)) -> u32 -> bool / alloc, state, diverge :=
+  | xs 0 -> true
+  | xs n -> match vec.push (atomic.new (u64 0)) xs with | ok _ -> fill_atab_64 xs (n - 1) | err _ -> false
+
+let init_nidx_shard : u32 -> (vec (atomic u64), bool) / alloc, state, diverge :=
+  | ssz -> (
+    let s : vec (atomic u64) := mut (vec.empty ());
+    let ok1 := match reserve ssz s with | err _ -> false | ok _ -> fill_atab_64 s ssz;
+    (s, ok1)
+  )
+
+let nidx_place_par :
+  ref (vec (vec (atomic u64))) -> u32 -> u32 -> u32 -> u32 -> u64 -> u32 -> u32 -> mut (vec u64) -> bool / alloc, state, sync, diverge :=
+  | tab mask ssz_b smask id h i tries twins -> (
+    let slot := i & mask;
+    let sh := (slot >> (ssz_b & 31)) & 7;
+    let off := slot & smask;
+    match sh < vec.len tab with
+      | false -> false
+      | true -> (
+        let sv := ref tab[sh];
+        match off < vec.len sv with
+          | false -> false
+          | true -> (
+            let cell := ref sv[off];
+            let mark := ((h >> 32) << 32) | u64 (id + 1);
+            let cur := atomic.load cell acquire;
+            let got := match cur with
+              | 0 -> (match atomic.compare_exchange cell 0 mark acq_rel acquire with | ok _ -> u64 0 | err a -> a)
+              | _ -> cur;
+            match got with
+              | 0 -> true
+              | _ -> (
+                (match decide_bool ((got >> 32) = (h >> 32)) with
+                  | true -> (match vec.push ((u64 id << 32) | u64 (u32 (got & 0xffffffff) - 1)) twins with | ok _ -> () | err _ -> ())
+                  | false -> ());
+                match decide_bool (tries = 16384) with
+                  | true -> false
+                  | false -> nidx_place_par tab mask ssz_b smask id h (i + 1) (tries + 1) twins
+              )
+          )
+      )
+  )
+
+let nidx_insert_loop :
+  ref (vec (vec (atomic u64))) -> ref (vec u64) -> u32 -> u32 -> u32 -> u32 -> u32 -> mut (vec u64) -> bool / alloc, state, sync, diverge :=
+  | tab meta i n mask ssz_b smask twins -> match true with
+    | _ when (i < 0xfffffffd) ∧ (i + 2 < n) ∧ (i + 2 < vec.len meta) -> (
+      let id := u32 (meta[i] & 0xffffffff);
+      let h := meta[i + 2];
+      match nidx_place_par tab mask ssz_b smask id h (u32 (h & 0xffffffff)) 0 twins with
+        | false -> false
+        | true -> nidx_insert_loop tab meta (i + 3) n mask ssz_b smask twins
+    )
+    | _ -> true
+
+let nidx_insert_worker : ref (vec (vec (atomic u64))) -> ref (vec par_slice_out) -> u32 -> u32 -> u32 -> u32 -> (vec u64, bool) / alloc, state, sync, diverge :=
+  | tab outs tid mask ssz_b smask -> (
+    let twins : vec u64 := mut (vec.empty ());
+    let ok1 := match tid < vec.len outs with
+      | false -> true
+      | true -> nidx_insert_loop tab (ref outs[tid].in_meta) 0 (vec.len outs[tid].in_meta) mask ssz_b smask twins;
+    (twins, ok1)
+  )
+
+let copy_shard_loop : mut (vec u64) -> ref (vec (atomic u64)) -> u32 -> u32 -> bool / alloc, state, sync, diverge :=
+  | dst src i n when (i < n) ∧ (i < vec.len src) -> (
+    match vec.push (atomic.load (ref src[i]) relaxed) dst with | ok _ -> copy_shard_loop dst src (i + 1) n | err _ -> false
+  )
+  | _ _ _ _ -> true
+
+let drain_nidx_shard : vec (atomic u64) -> (vec u64, bool) / alloc, state, sync, diverge :=
+  | src -> (
+    let n := vec.len src;
+    let dst : vec u64 := mut (vec.empty ());
+    let ok1 := match reserve n dst with | err _ -> false | ok _ -> copy_shard_loop dst (ref src) 0 n;
+    (dst, ok1)
+  )
+
+let push_atab : vec (atomic u64) -> mut (vec (vec (atomic u64))) -> () / alloc, state, fail escape :=
+  | s dst -> match vec.push s dst with | ok _ -> () | err _ -> fail no_memory
+
+let pop_atab : mut (vec (vec (atomic u64))) -> vec (atomic u64) / alloc, state :=
+  | tab -> match vec.pop tab with | some s -> s | none -> vec.empty ()
+
+let append_u64_vec : mut (vec u64) -> ref (vec u64) -> () / alloc, state, fail escape :=
+  | dst src -> match vec.append src[0..vec.len src] dst with | ok _ -> () | err _ -> fail no_memory
+
+let nidx_phase_init : mut (vec (vec (atomic u64))) -> u32 -> bool / alloc, async, state, sync, diverge, fail escape :=
+  | tab ssz -> (
+    let ((a0, k0), (a1, k1), (a2, k2), (a3, k3), (a4, k4), (a5, k5), (a6, k6), (a7, k7)) := with scope 8
+      let s0 := spawn (future (init_nidx_shard ssz))
+      let s1 := spawn (future (init_nidx_shard ssz))
+      let s2 := spawn (future (init_nidx_shard ssz))
+      let s3 := spawn (future (init_nidx_shard ssz))
+      let s4 := spawn (future (init_nidx_shard ssz))
+      let s5 := spawn (future (init_nidx_shard ssz))
+      let s6 := spawn (future (init_nidx_shard ssz))
+      let s7 := spawn (future (init_nidx_shard ssz))
+      (s0.await, s1.await, s2.await, s3.await, s4.await, s5.await, s6.await, s7.await);
+    match k0 ∧ k1 ∧ k2 ∧ k3 ∧ k4 ∧ k5 ∧ k6 ∧ k7 with
+      | false -> false
+      | true -> (
+        push_atab a0 tab; push_atab a1 tab; push_atab a2 tab; push_atab a3 tab;
+        push_atab a4 tab; push_atab a5 tab; push_atab a6 tab; push_atab a7 tab;
+        true
+      )
+  )
+
+let nidx_phase_insert : ref (vec (vec (atomic u64))) -> ref (vec par_slice_out) -> u32 -> u32 -> u32 -> mut (vec u64) -> bool / alloc, async, state, sync, diverge, fail escape :=
+  | tro outs mask ssz_b smask twins_dst -> (
+    let ((w0, b0), (w1, b1), (w2, b2), (w3, b3), (w4, b4), (w5, b5), (w6, b6), (w7, b7)) := with scope 8
+      let i0 := spawn (future (nidx_insert_worker tro outs 0 mask ssz_b smask))
+      let i1 := spawn (future (nidx_insert_worker tro outs 1 mask ssz_b smask))
+      let i2 := spawn (future (nidx_insert_worker tro outs 2 mask ssz_b smask))
+      let i3 := spawn (future (nidx_insert_worker tro outs 3 mask ssz_b smask))
+      let i4 := spawn (future (nidx_insert_worker tro outs 4 mask ssz_b smask))
+      let i5 := spawn (future (nidx_insert_worker tro outs 5 mask ssz_b smask))
+      let i6 := spawn (future (nidx_insert_worker tro outs 6 mask ssz_b smask))
+      let i7 := spawn (future (nidx_insert_worker tro outs 7 mask ssz_b smask))
+      (i0.await, i1.await, i2.await, i3.await, i4.await, i5.await, i6.await, i7.await);
+    match b0 ∧ b1 ∧ b2 ∧ b3 ∧ b4 ∧ b5 ∧ b6 ∧ b7 with
+      | false -> false
+      | true -> (
+        append_u64_vec twins_dst (ref w0); append_u64_vec twins_dst (ref w1);
+        append_u64_vec twins_dst (ref w2); append_u64_vec twins_dst (ref w3);
+        append_u64_vec twins_dst (ref w4); append_u64_vec twins_dst (ref w5);
+        append_u64_vec twins_dst (ref w6); append_u64_vec twins_dst (ref w7);
+        true
+      )
+  )
+
+let nidx_phase_drain : mut (vec (vec (atomic u64))) -> mut (vec u64) -> u32 -> bool / alloc, async, state, sync, diverge, fail escape :=
+  | tab dst cap -> (
+    let t7 := pop_atab tab; let t6 := pop_atab tab; let t5 := pop_atab tab; let t4 := pop_atab tab;
+    let t3 := pop_atab tab; let t2 := pop_atab tab; let t1 := pop_atab tab; let t0 := pop_atab tab;
+    let ((v0, d0), (v1, d1), (v2, d2), (v3, d3), (v4, d4), (v5, d5), (v6, d6), (v7, d7)) := with scope 8
+      let c0 := spawn (future (drain_nidx_shard t0))
+      let c1 := spawn (future (drain_nidx_shard t1))
+      let c2 := spawn (future (drain_nidx_shard t2))
+      let c3 := spawn (future (drain_nidx_shard t3))
+      let c4 := spawn (future (drain_nidx_shard t4))
+      let c5 := spawn (future (drain_nidx_shard t5))
+      let c6 := spawn (future (drain_nidx_shard t6))
+      let c7 := spawn (future (drain_nidx_shard t7))
+      (c0.await, c1.await, c2.await, c3.await, c4.await, c5.await, c6.await, c7.await);
+    match d0 ∧ d1 ∧ d2 ∧ d3 ∧ d4 ∧ d5 ∧ d6 ∧ d7 with
+      | false -> false
+      | true -> (
+        vec.truncate 0 dst;
+        (match reserve cap dst with | ok _ -> () | err _ -> fail no_memory);
+        append_u64_vec dst (ref v0); append_u64_vec dst (ref v1);
+        append_u64_vec dst (ref v2); append_u64_vec dst (ref v3);
+        append_u64_vec dst (ref v4); append_u64_vec dst (ref v5);
+        append_u64_vec dst (ref v6); append_u64_vec dst (ref v7);
+        true
+      )
+  )
+
+let build_name_idx_par : mut ram -> ref (vec par_slice_out) -> () / alloc, async, state, sync, diverge, fail escape :=
+  | m outs -> (
+    m.fk_hidden_n_v := 0;
+    vec.truncate 0 m.fk_gm_o;
+    let (ok_m, max_id) := check_in_mono outs 0 (vec.len outs) true 0;
+    match ok_m ∧ (256 < max_id) ∧ (max_id < 0x1fffffff) with
+      | false -> ()
+      | true -> (
+        let cap64 := next_pow2_64 ((u64 max_id + 129) * 2 + 16) 64;
+        let cap := u32 (cap64 & 0xffffffff);
+        let ssz := cap >> 3;
+        let tab : vec (vec (atomic u64)) := mut (vec.empty ());
+        match nidx_phase_init tab ssz with
+          | false -> ()
+          | true -> match nidx_phase_insert (ref tab) outs (cap - 1) (ctz32 ssz & 31) (ssz - 1) m.fk_gm_o with
+            | false -> vec.truncate 0 m.fk_gm_o
+            | true -> match nidx_phase_drain tab m.name_idx cap with
+              | false -> vec.truncate 0 m.fk_gm_o
+              | true -> (m.fk_hidden_n_v := cap;)
+      )
+  )
+
 let par_read_end_bytes : mut ram -> bytes -> u32 -> ref (vec par_slice_out) -> () / alloc, async, state, sync, diverge, fail escape :=
   | m data bs outs -> (
     let sz := slice.len data;
@@ -1086,7 +1289,8 @@ let par_read_end_bytes : mut ram -> bytes -> u32 -> ref (vec par_slice_out) -> (
           | true -> (
             let base_addr := take_near m (u64 in_wlen << 3);
             (match reserve (div (in_mlen * 4) 3 + 4) m.fk_gm_c with | ok _ -> () | err _ -> fail no_memory);
-            append_all_in m outs 0 nouts base_addr
+            append_all_in m outs 0 nouts base_addr;
+            build_name_idx_par m outs
           ))
       )
   )

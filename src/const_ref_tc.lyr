@@ -2,19 +2,19 @@
 // Written by scripts/consts.py. Do not change by hand.
 let env.core.num.(u32, u64)
 
-let {pub} ref_tc_nat_max_size : u64 := 0x8000000    // NAT_MAX_SIZE (ref_tc.cpp:13)
-let {pub} add : u32 := 0    // ADD (ref_tc.cpp:1057)
-let {pub} beq : u32 := 7    // BEQ (ref_tc.cpp:1057)
-let {pub} ble : u32 := 8    // BLE (ref_tc.cpp:1057)
-let {pub} div_ : u32 := 6    // DIV (ref_tc.cpp:1057)
-let {pub} gcd : u32 := 4    // GCD (ref_tc.cpp:1057)
-let {pub} get : u32 := 14    // GET (ref_tc.cpp:1057)
-let {pub} land : u32 := 9    // LAND (ref_tc.cpp:1057)
-let {pub} lor : u32 := 10    // LOR (ref_tc.cpp:1057)
-let {pub} mod_ : u32 := 5    // MOD (ref_tc.cpp:1057)
-let {pub} mul : u32 := 2    // MUL (ref_tc.cpp:1057)
-let {pub} pow : u32 := 3    // POW (ref_tc.cpp:1057)
-let {pub} shl : u32 := 12    // SHL (ref_tc.cpp:1057)
-let {pub} shr : u32 := 13    // SHR (ref_tc.cpp:1057)
-let {pub} sub : u32 := 1    // SUB (ref_tc.cpp:1057)
-let {pub} xor : u32 := 11    // XOR (ref_tc.cpp:1057)
+let {pub} ref_tc_nat_max_size : u64 := 0x8000000
+let {pub} add : u32 := 0
+let {pub} beq : u32 := 7
+let {pub} ble : u32 := 8
+let {pub} div_ : u32 := 6
+let {pub} gcd : u32 := 4
+let {pub} get : u32 := 14
+let {pub} land : u32 := 9
+let {pub} lor : u32 := 10
+let {pub} mod_ : u32 := 5
+let {pub} mul : u32 := 2
+let {pub} pow : u32 := 3
+let {pub} shl : u32 := 12
+let {pub} shr : u32 := 13
+let {pub} sub : u32 := 1
+let {pub} xor : u32 := 11

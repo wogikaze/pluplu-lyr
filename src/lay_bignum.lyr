@@ -3,5 +3,5 @@ let env.core.num.(u64)
 
 // PowTen  (bignum.cpp:437)
 let {pub} powten_sizeof : u64 := 16
-let {pub} powten_d : u64 := 0    // u64*, 8
-let {pub} powten_n : u64 := 8    // size_t, 8
+let {pub} powten_d : u64 := 0
+let {pub} powten_n : u64 := 8

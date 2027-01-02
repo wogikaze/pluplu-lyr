@@ -2,7 +2,7 @@
 // Written by scripts/consts.py. Do not change by hand.
 let env.core.num.(u32)
 
-let {pub} none_ : u32 := 0xffffffff    // NONE (base.h:27)
-let {pub} exit_accept : u32 := 0    // EXIT_ACCEPT (base.h:30)
-let {pub} exit_decline : u32 := 2    // EXIT_DECLINE (base.h:30)
-let {pub} exit_reject : u32 := 1    // EXIT_REJECT (base.h:30)
+let {pub} none_ : u32 := 0xffffffff
+let {pub} exit_accept : u32 := 0
+let {pub} exit_decline : u32 := 2
+let {pub} exit_reject : u32 := 1

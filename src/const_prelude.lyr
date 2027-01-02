@@ -2,7 +2,7 @@
 // Written by scripts/consts.py. Do not change by hand.
 let env.core.num.(u32)
 
-let {pub} concat : u32 := 1    // CONCAT (prelude.cpp:691)
-let {pub} get_d : u32 := 3    // GET_D (prelude.cpp:691)
-let {pub} length : u32 := 0    // LENGTH (prelude.cpp:691)
-let {pub} set_ : u32 := 2    // SET (prelude.cpp:691)
+let {pub} concat : u32 := 1
+let {pub} get_d : u32 := 3
+let {pub} length : u32 := 0
+let {pub} set_ : u32 := 2

@@ -3,10 +3,10 @@ let env.core.num.(u64)
 
 // ProbeBudget  (probe.h:16)
 let {pub} probebudget_sizeof : u64 := 56
-let {pub} probebudget_start : u64 := 0    // u64, 8
-let {pub} probebudget_short : u64 := 8    // u64, 8
-let {pub} probebudget_earn16 : u64 := 16    // u64, 8
-let {pub} probebudget_limit : u64 := 24    // u64, 8
-let {pub} probebudget_lost : u64 := 32    // u64, 8
-let {pub} probebudget_inside : u64 := 40    // u64, 8
-let {pub} probebudget_steps0 : u64 := 48    // u64, 8
+let {pub} probebudget_start : u64 := 0
+let {pub} probebudget_short : u64 := 8
+let {pub} probebudget_earn16 : u64 := 16
+let {pub} probebudget_limit : u64 := 24
+let {pub} probebudget_lost : u64 := 32
+let {pub} probebudget_inside : u64 := 40
+let {pub} probebudget_steps0 : u64 := 48

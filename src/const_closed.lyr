@@ -2,17 +2,17 @@
 // Written by scripts/consts.py. Do not change by hand.
 let env.core.num.(u32)
 
-let {pub} big : u32 := 5    // BIG (closed.cpp:17)
-let {pub} bind : u32 := 6    // BIND (closed.cpp:17)
-let {pub} ctor : u32 := 3    // CTOR (closed.cpp:17)
-let {pub} fk_value_ : u32 := 1    // FK_VALUE (closed.cpp:17)
-let {pub} lambda : u32 := 2    // LAMBDA (closed.cpp:17)
-let {pub} moved : u32 := 9    // MOVED (closed.cpp:17)
-let {pub} num : u32 := 4    // NUM (closed.cpp:17)
-let {pub} range : u32 := 7    // RANGE (closed.cpp:17)
-let {pub} row : u32 := 0    // ROW (closed.cpp:17)
-let {pub} unavailable : u32 := 8    // UNAVAILABLE (closed.cpp:17)
-let {pub} machine_slots : u32 := 128    // Machine::SLOTS (closed.cpp:59)
-let {pub} machine_limit : u32 := 0x80000    // Machine::LIMIT (closed.cpp:70)
-let {pub} machine_digits : u32 := 0x800000    // Machine::DIGITS (closed.cpp:71)
-let {pub} machine_max_bytes : u32 := 0x80000    // Machine::MAX_BYTES (closed.cpp:72)
+let {pub} big : u32 := 5
+let {pub} bind : u32 := 6
+let {pub} ctor : u32 := 3
+let {pub} fk_value_ : u32 := 1
+let {pub} lambda : u32 := 2
+let {pub} moved : u32 := 9
+let {pub} num : u32 := 4
+let {pub} range : u32 := 7
+let {pub} row : u32 := 0
+let {pub} unavailable : u32 := 8
+let {pub} machine_slots : u32 := 128
+let {pub} machine_limit : u32 := 0x80000
+let {pub} machine_digits : u32 := 0x800000
+let {pub} machine_max_bytes : u32 := 0x80000

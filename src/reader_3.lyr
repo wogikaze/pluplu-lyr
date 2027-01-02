@@ -1148,6 +1148,17 @@ let export_index_all : mut ram -> u32 -> bool -> bool / alloc, state, diverge, f
       )
   )
 
+let export_par_twins : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
+  | m j -> match j < vec.len m.fk_gm_o with
+    | false -> ()
+    | true -> (
+      let x := m.fk_gm_o[j];
+      let names := ld64 m (gv_g + store_names);
+      let same := name_ent_eq m (names + (x >> 32) * nameent_sizeof) (names + (x & 0xffffffff) * nameent_sizeof);
+      (match same with | true -> stb m (gv_g + store_dup_names) true | false -> ());
+      export_par_twins m (j + 1)
+    )
+
 // Do two ids have one spelling?  (reader.cpp:4030-4057)
 let export_spellings : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m r -> (
@@ -1161,15 +1172,17 @@ let export_spellings : mut ram -> u64 -> () / alloc, state, diverge, fail escape
           | true -> false
           | false -> true
       );
-    match by_twins with
-      | true -> export_all_twins m r 0
+    (match by_twins with
+      | true -> (export_all_twins m r 0; export_par_twins m 0)
       | false -> (
         // A small file, or not as it was thought to be: the names are indexed now.
         name_idx_free m;
         make_name_index m (u64 nnames);
         let dup := export_index_all m 1 false;
         stb m (gv_g + store_dup_names) dup
-      )
+      ));
+    vec.truncate 0 m.fk_gm_o;
+    m.fk_hidden_n_v := 0;
   )
 
 // for (u32 i = 1; i < G.nnames; i++) ...  (reader.cpp:4072-4076)

@@ -2,8 +2,8 @@
 let env.core.num.(u64)
 
 // vec::Half  (vec.h:384)
-let {pub} vechalf_q : u64 := 0    // u64[4], 32
+let {pub} vechalf_q : u64 := 0
 
 // vec::Key  (vec.h:387)
-let {pub} veckey_lo : u64 := 0    // vec::Half, 32
-let {pub} veckey_hi : u64 := 32    // vec::Half, 32
+let {pub} veckey_lo : u64 := 0
+let {pub} veckey_hi : u64 := 32

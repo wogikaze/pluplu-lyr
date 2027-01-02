@@ -2,5 +2,5 @@
 // Written by scripts/consts.py. Do not change by hand.
 let env.core.num.(u64)
 
-let {pub} probebudget_advance : u64 := 8192    // ProbeBudget::ADVANCE (probe.h:17)
-let {pub} probebudget_most : u64 := 0x1000000    // ProbeBudget::MOST (probe.h:17)
+let {pub} probebudget_advance : u64 := 8192
+let {pub} probebudget_most : u64 := 0x1000000

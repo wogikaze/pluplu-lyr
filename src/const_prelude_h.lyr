@@ -2,21 +2,21 @@
 // Written by scripts/consts.py. Do not change by hand.
 let env.core.num.(u8, u32)
 
-let {pub} prelude_h_op_add : u32 := 0    // OP_ADD (prelude.h:27)
-let {pub} prelude_h_op_beq : u32 := 7    // OP_BEQ (prelude.h:27)
-let {pub} prelude_h_op_ble : u32 := 8    // OP_BLE (prelude.h:27)
-let {pub} op_count : u32 := 14    // OP_COUNT (prelude.h:27)
-let {pub} prelude_h_op_div : u32 := 6    // OP_DIV (prelude.h:27)
-let {pub} prelude_h_op_gcd : u32 := 4    // OP_GCD (prelude.h:27)
-let {pub} prelude_h_op_land : u32 := 9    // OP_LAND (prelude.h:27)
-let {pub} prelude_h_op_lor : u32 := 10    // OP_LOR (prelude.h:27)
-let {pub} prelude_h_op_mod : u32 := 5    // OP_MOD (prelude.h:27)
-let {pub} prelude_h_op_mul : u32 := 2    // OP_MUL (prelude.h:27)
-let {pub} prelude_h_op_pow : u32 := 3    // OP_POW (prelude.h:27)
-let {pub} prelude_h_op_shl : u32 := 12    // OP_SHL (prelude.h:27)
-let {pub} prelude_h_op_shr : u32 := 13    // OP_SHR (prelude.h:27)
-let {pub} prelude_h_op_sub : u32 := 1    // OP_SUB (prelude.h:27)
-let {pub} prelude_h_op_xor : u32 := 11    // OP_XOR (prelude.h:27)
-let {pub} str_bad : u8 := 0    // STR_BAD (prelude.h:32)
-let {pub} str_ok : u8 := 1    // STR_OK (prelude.h:32)
-let {pub} str_unknown : u8 := 2    // STR_UNKNOWN (prelude.h:32)
+let {pub} prelude_h_op_add : u32 := 0
+let {pub} prelude_h_op_beq : u32 := 7
+let {pub} prelude_h_op_ble : u32 := 8
+let {pub} op_count : u32 := 14
+let {pub} prelude_h_op_div : u32 := 6
+let {pub} prelude_h_op_gcd : u32 := 4
+let {pub} prelude_h_op_land : u32 := 9
+let {pub} prelude_h_op_lor : u32 := 10
+let {pub} prelude_h_op_mod : u32 := 5
+let {pub} prelude_h_op_mul : u32 := 2
+let {pub} prelude_h_op_pow : u32 := 3
+let {pub} prelude_h_op_shl : u32 := 12
+let {pub} prelude_h_op_shr : u32 := 13
+let {pub} prelude_h_op_sub : u32 := 1
+let {pub} prelude_h_op_xor : u32 := 11
+let {pub} str_bad : u8 := 0
+let {pub} str_ok : u8 := 1
+let {pub} str_unknown : u8 := 2

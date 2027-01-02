@@ -262,7 +262,7 @@ let zeros64_loop : u32 -> slice u64 64 -> mut (vec u64) -> bool / alloc, state, 
     | err _ -> false
 
 let {pub} name_idx_free : mut ram -> () / state :=
-  | m -> vec.truncate 0 m.name_idx
+  | m -> (vec.truncate 0 m.name_idx; m.fk_hidden_n_v := 0;)
 
 let {pub} name_idx_alloc : mut ram -> u32 -> () / alloc, state, diverge, fail escape :=
   | m cap -> (
