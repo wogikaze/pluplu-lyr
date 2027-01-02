@@ -39,13 +39,6 @@ let env.core.effect.(diverge, fail, state)
 let env.core.mem.(alloc, mut)
 let env.core.num.(u32, u64)
 
-// void FVarDecl::FVarDecl()  (ref.h:15)
-let {pub} fvardecl_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
-    st32 m (self + fvardecl_run) 0;
-    st32 m (self + fvardecl_at) 0
-  )
-
 // void RStore::RStore()  (ref.h:40)
 let {pub} rstore_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self -> (
@@ -109,13 +102,6 @@ let {pub} rstore_dtor : mut ram -> u64 -> () / alloc, state, diverge, fail escap
     names_dtor m (self + rstore_names)
   )
 
-// u32 RStore::word(E e)  (ref.h:83)
-let {pub} rstore_word : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
-  | m self e -> (
-    let d := ld64 m (self + rstore_n + vec_d);
-    ld32 m (d + u64 e * node_sizeof + node_w)
-  )
-
 // u32 RStore::tag(E e)  (ref.h:87)
 let {pub} rstore_tag : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
   | m self e -> (
@@ -157,14 +143,6 @@ let {pub} rstore_has_fvar : mut ram -> u64 -> u32 -> bool / alloc, state, diverg
       | 0 -> false
       | _ -> true
   )
-
-// const Node* RStore::of(E e, u32 t)  (ref.h:92)
-let {pub} rstore_of : mut ram -> u64 -> u32 -> u32 -> u64 / alloc, state, diverge, fail escape :=
-  | m self e _ -> ld64 m (self + rstore_n + vec_d) + u64 e * node_sizeof
-
-// const Node* RStore::of_binder(E e)  (ref.h:96)
-let {pub} rstore_of_binder : mut ram -> u64 -> u32 -> u64 / alloc, state, diverge, fail escape :=
-  | m self e -> ld64 m (self + rstore_n + vec_d) + u64 e * node_sizeof
 
 // u32 RStore::key(E e)  (ref.h:101)
 let {pub} rstore_key : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge, fail escape :=
@@ -640,7 +618,4 @@ let {pub} rk_ensure_type : mut ram -> u64 -> u32 -> u32 / alloc, state, diverge,
     rk_ensure_sort_core m self t
   )
 
-// bool RK::nat_arg(E, const BN**)  (ref.h:356)
-let {pub} rk_nat_arg : mut ram -> u64 -> u32 -> u64 -> bool / alloc, state, diverge, fail escape :=
-  | m _ _ _ -> fail (bug m "ref.h:356: RK::nat_arg is declared but not defined")
 

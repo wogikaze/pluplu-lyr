@@ -45,8 +45,7 @@ let env.package.lay_reader.(
   chunk_bare, chunk_crefs, chunk_decls, chunk_failed, chunk_first, chunk_from, chunk_known, chunk_late,
   chunk_lets, chunk_lines, chunk_next, chunk_pend, chunk_quot, chunk_row_base, chunk_tasks, chunk_twins,
   chunk_upto, copytable_bytes, copytable_mask, copytable_slot, keyname_k, keyname_s, keyname_sizeof,
-  keytable_len, keytable_next, keytable_start, listtable_mask, listtable_slot, parts_ca, parts_cb, parts_cc,
-  parts_inner, parts_sizeof, parts_x, parts_y, parts_z, worker_arena, worker_at_file_end, worker_buf,
+  keytable_len, keytable_next, keytable_start, listtable_mask, listtable_slot, worker_arena, worker_at_file_end, worker_buf,
   worker_ck, worker_claimed, worker_data_end, worker_dctors, worker_depth, worker_drecs, worker_dtypes,
   worker_e, worker_ext, worker_fresh_hash, worker_fresh_id, worker_in_header, worker_keys, worker_list,
   worker_nfresh, worker_others_from, worker_p, worker_parsed_for, worker_reader, worker_sbuf, worker_seen,
@@ -364,7 +363,9 @@ let copytable_open_size : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, 
 let {pub} copytable_open : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
   | m self file_size -> (
     let n := copytable_open_size m 1024 (div file_size 240);
-    r_init_u64_table m.copy_tab (u32 (n & 0xffffffff));
+    (match m.fk_fr_used with
+      | true -> vec.truncate 0 m.copy_tab
+      | false -> r_init_u64_table m.copy_tab (u32 (n & 0xffffffff)));
     st64 m (self + copytable_mask) (n - 1);
     st64 m (self + copytable_bytes) 0;
     st64 m (self + copytable_slot) 0
@@ -747,18 +748,6 @@ let finish_row_done_as : mut ram -> bool -> u32 -> u32 -> u32 -> u32 -> u32 -> b
         stall m false;
         finish_row_done m late id w hi word
       )
-  )
-
-// Parts{ca, cb, cc, inner, x, y, z} at p
-let parts_put : mut ram -> u64 -> u32 -> u32 -> u32 -> u32 -> u64 -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m p ca cb cc inner x y z -> (
-    st32 m (p + parts_ca) ca;
-    st32 m (p + parts_cb) cb;
-    st32 m (p + parts_cc) cc;
-    st32 m (p + parts_inner) inner;
-    st64 m (p + parts_x) x;
-    st64 m (p + parts_y) y;
-    st64 m (p + parts_z) z
   )
 
 // case T_BVAR  (reader.cpp:468)

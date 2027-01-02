@@ -5,10 +5,9 @@ let env.package.const_store_h.(dk_induct, f_copy, if_eta, if_projections, if_rec
 let env.package.globals.(gv_g)
 let env.package.lay_store_h.(
   decl_ext, decl_flags, decl_kind, decl_n2, levelent_a, levelent_b, levelent_kind, levelent_sizeof,
-  nameent_len_kind, node_a, node_b, node_c, node_w, row_a, row_b, row_c, row_rep, row_w, rows_p,
+  nameent_len_kind, node_a, node_b, node_c, node_w,
   store_decl_of_name, store_decls, store_level_flags, store_levels, store_ndecls, store_nlevels,
   store_nnames, store_nodes,
-  task_begun, task_careful, task_early, task_large,
 )
 let env.package.machine.(
   escape, ld32, ld64, ld8, no_memory, ram, ro_decl_at, ro_don_at, ro_node_at, ro_node_wa,
@@ -211,20 +210,6 @@ let {pub} row_set_all : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> u32 -> u32
 let {pub} row_set_wabc : mut ram -> u32 -> u32 -> u32 -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m row w a b c -> row_set_all m row w a b c 0 0
 
-// Node Row::operator Node()  (store.h:65)
-// ret is where the result goes, a Node
-let {pub} row_to_node : mut ram -> u64 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self ret -> (
-    let w := ld32 m (self + row_w);
-    let a := ld32 m (self + row_a);
-    let b := ld32 m (self + row_b);
-    let c := ld32 m (self + row_c);
-    st32 m (ret + node_w) w;
-    st32 m (ret + node_a) a;
-    st32 m (ret + node_b) b;
-    st32 m (ret + node_c) c
-  )
-
 // u32 node_tag(u32 w)  (store.h:69)
 let {pub} node_tag : mut ram -> u32 -> u32 :=
   | _ w -> w & 15
@@ -312,15 +297,6 @@ let {pub} derive_classic_flags : mut ram -> u64 -> () / alloc, state, diverge, f
       )
   )
 
-// void Task::Task()  (store.h:153)
-let {pub} task_ctor : mut ram -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m self -> (
-    st8 m (self + task_careful) 0;
-    st8 m (self + task_large) 0;
-    st8 m (self + task_begun) 0;
-    st8 m (self + task_early) 0
-  )
-
 // u32 row_at(u32 number)  (store.h:180)
 let {pub} row_at : mut ram -> u32 -> u32 :=
   | _ number -> number * 3
@@ -328,14 +304,6 @@ let {pub} row_at : mut ram -> u32 -> u32 :=
 // u32 row_number(u32 row)  (store.h:181)
 let {pub} row_number : mut ram -> u32 -> u32 :=
   | _ row -> div row 3
-
-// Row* Rows::operator[](size_t row)  (store.h:188)
-let {pub} rows_at : mut ram -> u64 -> u64 -> u64 / fail escape :=
-  | m self row -> ld64 m (self + rows_p) + 8 * row
-
-// void Rows::fetch(size_t row)  (store.h:193)
-let {pub} rows_fetch : mut ram -> u64 -> u64 -> () :=
-  | _ _ _ -> ()
 
 let store_decl_at_slow : mut ram -> u64 -> u32 -> u32 / fail escape :=
   | m self name -> (
@@ -483,16 +451,6 @@ let {pub} if_flag : mut ram -> u32 -> u32 -> u32 -> u32 :=
   | _ w flag x -> match w & flag with
     | 0 -> 0
     | _ -> x
-
-// u32 first_copy(u32 row, const Row* n)  (store.h:288)
-let {pub} first_copy_2 : mut ram -> u32 -> u64 -> u32 / fail escape :=
-  | m row n -> (
-    let rep := ld32 m (n + row_rep);   // in a row that is no copy the reader may be writing it
-    let w := ld32 m (n + row_w);
-    match decide_bool ((w & f_copy) = 0) with
-      | true -> row
-      | false -> rep
-  )
 
 // u32 first_copy(u32 row)  (store.h:294)
 let {pub} first_copy_1 : mut ram -> u32 -> u32 :=

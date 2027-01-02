@@ -235,9 +235,6 @@ let {pub} val_same_slice : ref (slice u32) -> u32 -> u32 -> u32 -> bool :=
   )
   | _ _ _ _ -> false
 
-let {pub} val_same : ref (vec u32) -> u32 -> u32 -> u32 -> bool :=
-  | xs i j k -> val_same_slice (vec.view xs) i j k
-
 // Memory for a record of k words at id, and for many that come after it.
 let {pub} val_reserve : mut ram -> u32 -> u32 -> () / alloc, state, diverge, fail escape :=
   | m id k -> (

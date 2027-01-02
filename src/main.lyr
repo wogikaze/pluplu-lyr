@@ -8,12 +8,13 @@ let env.package.check.(check_export, check_meanwhile)
 let env.package.const_base_h.(exit_decline)
 let env.package.const_fast_h.(type_, value)
 let env.package.const_store_h.(huge_file, large_file)
-let env.package.globals.(gv_g, gv_g_times, gv_processor_name)
+let env.package.globals.(gv_g, gv_g_copies, gv_g_times, gv_processor_name)
 let env.package.lay_base_h.(vec_sizeof)
 let env.package.lay_check_h.(
   checkoptions_only, checkoptions_sizeof, checkoptions_stack_bytes, checkoptions_threads,
   checkoptions_verbose,
 )
+let env.package.lay_reader.(copytable_mask)
 let env.package.lay_ref_h.(rk_s, rk_sizeof)
 let env.package.lay_store_h.(
   decl_ext, decl_flags, decl_kind, decl_n1, decl_n2, decl_n3, decl_n4, decl_nlp, decl_safety, decl_sizeof,
@@ -744,7 +745,8 @@ let main_finish_deferred : mut ram -> i32 -> () / alloc, async, state, sync, div
         (match 0 < nnodes with
           | false -> ()
           | true -> (
-            let (outs, ndef) := par_finish_nodes m.nodes m.copy_tab nnodes (u32_of_i32 threads);
+            let tab_n := u32 ((ld64 m (gv_g_copies + copytable_mask) + 1) & 0xffffffff);
+            let (outs, ndef) := par_finish_nodes m.nodes m.copy_tab nnodes tab_n (u32_of_i32 threads);
             match ndef with
               | 0 -> ()
               | _ -> (

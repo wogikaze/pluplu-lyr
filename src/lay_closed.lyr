@@ -1,48 +1,7 @@
-// Offsets of the structs of pluplu's closed.cpp, in bytes. Written by scripts/layouts.py.
+// Offsets of the structs of pluplu's closed.cpp, in bytes.
 let env.core.num.(u64)
 
-// Unknown  (closed.cpp:13)
-let {pub} unknown_sizeof : u64 := 1
-
 // Cell  (closed.cpp:26)
-let {pub} cell_sizeof : u64 := 12
 let {pub} cell_kind : u64 := 0    // Kind, 4
 let {pub} cell_x : u64 := 4    // u32, 4
 let {pub} cell_env : u64 := 8    // Id, 4
-
-// Numbers  (closed.cpp:35)
-let {pub} numbers_sizeof : u64 := 64
-let {pub} numbers_digits : u64 := 0    // Arena, 48
-let {pub} numbers_table : u64 := 48    // Vec<(anonymous namespace)::Numbers::Entry>, 16
-
-// Numbers::Entry  (closed.cpp:38)
-let {pub} numbersentry_sizeof : u64 := 16
-let {pub} numbersentry_value : u64 := 0    // const BN*, 8
-let {pub} numbersentry_moved : u64 := 8    // u32, 4
-let {pub} numbersentry_shift : u64 := 12    // u32, 4
-
-// Machine  (closed.cpp:49)
-let {pub} machine_sizeof : u64 := 1288
-let {pub} machine_k : u64 := 0    // FK*, 8
-let {pub} machine_space : u64 := 8    // Vec<(anonymous namespace)::Cell>[2], 32
-let {pub} machine_heap : u64 := 40    // Vec<(anonymous namespace)::Cell>*, 8
-let {pub} machine_numbers : u64 := 48    // Numbers[2], 128
-let {pub} machine_nums : u64 := 176    // Numbers*, 8
-let {pub} machine_stack : u64 := 184    // Vec<unsigned int>, 16
-let {pub} machine_closed : u64 := 200    // Machine::Slot[128], 1024
-let {pub} machine_list_row : u64 := 1224    // u32, 4
-let {pub} machine_prefix : u64 := 1232    // Vec<unsigned int>, 16
-let {pub} machine_indexing : u64 := 1248    // bool, 1
-let {pub} machine_try_ranges : u64 := 1249    // bool, 1
-let {pub} machine_used_range : u64 := 1250    // bool, 1
-let {pub} machine_large_numbers : u64 := 1251    // bool, 1
-let {pub} machine_depth : u64 := 1252    // u32, 4
-let {pub} machine_fuel : u64 := 1256    // u32, 4
-let {pub} machine_last : u64 := 1264    // u64, 8
-let {pub} machine_longer : u64 := 1272    // u64, 8
-let {pub} machine_late : u64 := 1280    // bool, 1
-
-// Machine::Slot  (closed.cpp:58)
-let {pub} machineslot_sizeof : u64 := 8
-let {pub} machineslot_row : u64 := 0    // u32, 4
-let {pub} machineslot_id : u64 := 4    // Id, 4

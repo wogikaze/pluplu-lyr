@@ -1031,22 +1031,10 @@ let {pub} vec_get64 : mut ram -> u64 -> u32 -> u64 / fail escape :=
     ld64 m (d + u64 i * 8)
   )
 
-let {pub} vec_set64 : mut ram -> u64 -> u32 -> u64 -> () / alloc, state, diverge, fail escape :=
-  | m v i x -> (
-    let d := ld64 m (v + vec_d);
-    st64 m (d + u64 i * 8) x
-  )
-
 let {pub} vec_get8 : mut ram -> u64 -> u32 -> u8 / fail escape :=
   | m v i -> (
     let d := ld64 m (v + vec_d);
     ld8 m (d + u64 i)
-  )
-
-let {pub} vec_set8 : mut ram -> u64 -> u32 -> u8 -> () / alloc, state, diverge, fail escape :=
-  | m v i x -> (
-    let d := ld64 m (v + vec_d);
-    st8 m (d + u64 i) x
   )
 
 // v.back()
@@ -1077,17 +1065,3 @@ let {pub} vec_pop64 : mut ram -> u64 -> u64 / alloc, state, diverge, fail escape
     vec_get64 m v (n - 1)
   )
 
-// v.pop() of a struct: the element stays where it was until the next push; its address.
-let {pub} vec_pop : mut ram -> u64 -> u64 -> u64 / alloc, state, diverge, fail escape :=
-  | m v esize -> (
-    let n := ld32 m (v + vec_n);
-    st32 m (v + vec_n) (n - 1);
-    vec_at m v esize (n - 1)
-  )
-
-// v.end()
-let {pub} vec_end : mut ram -> u64 -> u64 -> u64 / fail escape :=
-  | m v esize -> (
-    let n := ld32 m (v + vec_n);
-    vec_at m v esize n
-  )

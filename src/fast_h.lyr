@@ -1157,16 +1157,6 @@ let fk_type_closed_unchecked : mut ram -> u64 -> u32 -> u32 -> u32 / alloc, stat
       )
   )
 
-// template <bool CHK> V FK::type_open(...), the instance CHK = false  (fast_tc.cpp:329)
-let fk_type_open_unchecked :
-  mut ram -> u64 -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx -> (
-    let tag := fast_tc_row_tag m row;
-    match decide_bool (tag = t_lam) with
-      | true -> fk_type_lam m self row top cx
-      | false -> fk_cached_k m self type_ row top cx
-  )
-
 // template <bool CHK> V FK::type_row(u32 row, const V* top, u64 cx), CHK as a parameter  (fast.h:794)
 let {pub} fk_type_row_chk :
   mut ram -> u64 -> bool -> u32 -> u32 -> u64 -> u32 / alloc, state, diverge, fail escape :=
@@ -1203,10 +1193,6 @@ let {pub} fk_type_row_chk :
             | true -> fk_cached_k_w m self type_checked w row top cx
             | false -> fk_cached_k_w m self type_ w row top cx)
   )
-
-// V FK::type_row<false>(u32 row, const V* top, u64 cx, vec::Kept* wait)  (fast.h:794)
-let {pub} fk_type_row_4 : mut ram -> u64 -> u32 -> u32 -> u64 -> u64 -> u32 / alloc, state, diverge, fail escape :=
-  | m self row top cx _ -> fk_type_row_chk m self false row top cx
 
 // u64 FK::skip_args(V v)  (fast.h:842)
 let {pub} fk_skip_args : mut ram -> u64 -> u32 -> u64 :=
